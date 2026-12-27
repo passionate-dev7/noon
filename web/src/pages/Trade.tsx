@@ -68,7 +68,7 @@ export function Trade() {
     if (!signer) return;
     const all = await a.orders(id, Math.max(Number(config.genesis), Date.now() / 1000 - WEEK));
     const own = all.filter((o) => o.owner === signer.address && !o.cancelled);
-    setMine(await Promise.all(own.map(async (o) => ({ ...o, open: (await a.getOrder(id, o.id)) !== null }))));
+    setMine(await Promise.all(own.map(async (o) => ({ ...o, open: (await a.getOrder(id, o.owner, o.id)) !== null }))));
     if (assets) {
       const [base, quote] = await Promise.all([balance(config.base, signer.address), balance(config.quote, signer.address)]);
       setHeld({ base, quote });
@@ -120,7 +120,9 @@ export function Trade() {
   const shownLimit = limit || (live ? price(live.market.reference) : '');
   const limitUnits = parse(shownLimit);
   const phase = live?.market.phase;
-  const makerLeft = live ? (side === a.BUY ? live.imbalance.sell_left : live.imbalance.buy_left) : 0n;
+  // a maker may take up to the whole other side, filled or not
+  const other = live ? (side === a.BUY ? live.imbalance.sell_left : live.imbalance.buy_left) : 0n;
+  const makerLeft = live ? other + live.imbalance.matched : 0n;
   const blocked = !live
     ? 'Reading the auction.'
     : phase === a.CLEAR

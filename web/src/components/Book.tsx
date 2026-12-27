@@ -65,9 +65,9 @@ export function Book({ live }: { live: Live }) {
           : `Unfilled at that price: ${money(now.offeredLeft)} euros offered, ${money(now.wantedLeft)} euros wanted. `}
         {market.phase === IMBALANCE &&
           (imbalance.sell_left > 0n
-            ? `Makers may buy up to ${money(imbalance.sell_left)} euros in one order. `
+            ? `Makers may buy up to ${money(imbalance.sell_left + imbalance.matched)} euros in one order. `
             : imbalance.buy_left > 0n
-              ? `Makers may sell up to ${money(imbalance.buy_left)} euros in one order. `
+              ? `Makers may sell up to ${money(imbalance.buy_left + imbalance.matched)} euros in one order. `
               : '')}
         Sizes are in euros. Prices are USDC per euro.
       </p>

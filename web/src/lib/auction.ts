@@ -1,6 +1,6 @@
 import { Asset, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { addr, i128, invoke, server, u32, u64, view, withTimeout, type Progress, type Signer } from './chain.ts';
-import { UserError, errorCode } from './errors.ts';
+import { errorCode } from './errors.ts';
 
 export const SCALE = 10_000_000n;
 export const BUY = 0;
@@ -42,9 +42,9 @@ export const market = (id: string) => view<Market>(id, 'market');
 export const imbalance = (id: string, round: bigint) => view<Imbalance>(id, 'imbalance', [u64(round)]);
 
 /** null when the order was cancelled or claimed */
-export async function getOrder(id: string, order: bigint): Promise<Order | null> {
+export async function getOrder(id: string, owner: string, order: bigint): Promise<Order | null> {
   try {
-    return await view<Order>(id, 'get_order', [u64(order)]);
+    return await view<Order>(id, 'get_order', [addr(owner), u64(order)]);
   } catch (err) {
     if (errorCode(err) === 11) return null;
     throw err;
@@ -64,7 +64,7 @@ export async function result(id: string, round: bigint): Promise<RoundResult | n
 export const simulateClear = (id: string, round: bigint) => view<RoundResult>(id, 'clear', [u64(round)]);
 /** Simulation only: nothing is signed, so this shows what the contract would answer. */
 export const simulateOrder = (id: string, who: string, side: number, amount: bigint, limit: bigint) =>
-  view<bigint>(id, 'order', [addr(who), u32(side), i128(amount), i128(limit)]);
+  view<bigint>(id, 'order', [addr(who), u32(side), i128(amount), i128(limit), u64(newId())]);
 
 /** The two Stellar assets behind the contract's token addresses, as named by the tokens themselves. */
 export async function assets(c: Config): Promise<{ base: Asset; quote: Asset }> {
@@ -76,24 +76,17 @@ export async function assets(c: Config): Promise<{ base: Asset; quote: Asset }> 
   return { base, quote };
 }
 
-export async function placeOrder(signer: Signer, id: string, side: number, amount: bigint, limit: bigint, progress?: Progress) {
-  try {
-    return await invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit)], progress);
-  } catch (err) {
-    // the order id is assigned on the ledger, so an order that lands first makes this one's footprint stale
-    if (err instanceof UserError && (err as { refused?: boolean }).refused)
-      throw Object.assign(new UserError('Another order landed first, so this one did not go in. Nothing moved. Send it again.', err.hash), {
-        refused: true,
-      });
-    throw err;
-  }
-}
+/** The caller picks the order id before signing, so two orders prepared at once never collide. */
+const newId = () => crypto.getRandomValues(new BigUint64Array(1))[0];
+
+export const placeOrder = (signer: Signer, id: string, side: number, amount: bigint, limit: bigint, progress?: Progress) =>
+  invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit), u64(newId())], progress);
 export const cancel = (signer: Signer, id: string, order: bigint, progress?: Progress) =>
-  invoke(signer, id, 'cancel', [u64(order)], progress);
+  invoke(signer, id, 'cancel', [addr(signer.address), u64(order)], progress);
 export const clear = (signer: Signer, id: string, round: bigint, progress?: Progress) =>
   invoke(signer, id, 'clear', [u64(round)], progress);
 export const claim = (signer: Signer, id: string, order: bigint, progress?: Progress) =>
-  invoke(signer, id, 'claim', [u64(order)], progress);
+  invoke(signer, id, 'claim', [addr(signer.address), u64(order)], progress);
 
 export type Placed = { id: bigint; owner: string; round: bigint; side: number; amount: bigint; limit: bigint; tick: number; cancelled: boolean };
 
@@ -103,7 +96,7 @@ export async function orders(contract: string, since: number): Promise<Placed[]>
   // ledgers close about every 5 s; dividing by 4 reaches back a little further than needed
   const back = Math.ceil((Date.now() / 1000 - since) / 4) + 20;
   const filters = [{ type: 'contract' as const, contractIds: [contract] }];
-  const found = new Map<bigint, Placed>();
+  const found = new Map<string, Placed>();
   let cursor: string | undefined;
   for (let page = 0; page < 20; page++) {
     const res = await withTimeout(
@@ -117,10 +110,10 @@ export async function orders(contract: string, since: number): Promise<Placed[]>
       if (name !== 'order_placed' && name !== 'order_cancelled') continue;
       const d = scValToNative(e.value);
       if (name === 'order_cancelled') {
-        const o = found.get(d.id);
+        const o = found.get(`${owner}:${d.id}`);
         if (o) o.cancelled = true;
       } else {
-        found.set(d.id, { id: d.id, owner, round, side: Number(d.side), amount: d.amount, limit: d.limit_price, tick: Number(d.tick), cancelled: false });
+        found.set(`${owner}:${d.id}`, { id: d.id, owner, round, side: Number(d.side), amount: d.amount, limit: d.limit_price, tick: Number(d.tick), cancelled: false });
       }
     }
     // the cursor carries the ledger it has scanned to in its upper 32 bits

@@ -20,6 +20,7 @@ export const CODES: Record<number, [name: string, text: string]> = {
   9: ['AlreadyCleared', 'This round is already cleared.'],
   10: ['NoOrders', 'This round has no result.'],
   11: ['NoOrder', 'This order does not exist any more: cancelled or already claimed.'],
+  12: ['DuplicateOrder', 'You already have an open order under this number. Send it again.'],
 };
 
 export const errorCode = (err: unknown) => Number(/Error\(Contract, #(\d+)\)/.exec(String(err))?.[1] ?? 0);
