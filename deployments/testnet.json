@@ -3,12 +3,12 @@
   "passphrase": "Test SDF Network ; September 2015",
   "rpc": "https://soroban-testnet.stellar.org",
   "horizon": "https://horizon-testnet.stellar.org",
-  "deployed_at": "2026-12-27T20:26:57Z",
-  "wasm_hash": "b3b1a4d3e1dba4d790da3d7e292702e0a6e150e0d063b8da8710cd40d4e37d80",
+  "deployed_at": "2026-12-27T20:55:32Z",
+  "wasm_hash": "4e20fbbbbf1604d0e7ef5d062a2339ddcd8703a6d23f0b3f13213826fe48cc85",
   "base": {
     "code": "TESTEUR",
-    "issuer": "GA2UH7SYZQOM6EH467ZLJGIOEMI5MHDQNDTYUEDGFWFET72JTDK5PNIO",
-    "sac": "CDKFA3CSXWH5GXXMK6QRN25YJ2NSIHEZDJHIWLS2FT7KK7RROZPBCHRY",
+    "issuer": "GABVA5H3J7KV3L6FQVIR7P42SWWIV2TENWAHEXWZPXWLMLJJKEKZJNCD",
+    "sac": "CC7IFJNGLUPQDFIZGL42OWMKY5I6QUYTMNZX3YBOKC6J6SHUZ3ZHKUIT",
     "test_asset": true,
     "note": "our own test euro, not Circle EURC",
     "offer_xlm_per_unit": "0.1"
@@ -19,8 +19,8 @@
     "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
   },
   "daily": {
-    "id": "CCUSY3A4DB7V5RFSRCVJYYWK3LXUZYKWS4LXPU356E6LUO7TS3VX4ZSD",
-    "deploy_tx": "fc42cdf99ecbb89dbe7f25fb47110b20b18266e8076c25f8be5808767bc75108",
+    "id": "CCFNQJDBQTSSIG6CQKMDYZMVETIG5GFWJELFGMRNCGVQDER3JPNZ4HWK",
+    "deploy_tx": "1c977b86ceebf3f97dabc9d1c08524b5178c83deb3a76c123a164001369c6652",
     "period_secs": 86400,
     "order_secs": 79200,
     "imbalance_secs": 3600,
@@ -28,8 +28,8 @@
     "tick_bps": 1
   },
   "short": {
-    "id": "CDQ4U6MKBMNRXR5OFI2C5ROU6DVHDNQVOD2IJVWS6JTPQCFLVOPTSFW6",
-    "deploy_tx": "0aedc7f8c601d4fb70a22f4ea44b62dc114c67ac9138387e06585389943ccacf",
+    "id": "CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW",
+    "deploy_tx": "e0326ca943cd56d4b27867eea49a1250f22a17cd862f098ecdbb61ca703e7708",
     "period_secs": 180,
     "order_secs": 100,
     "imbalance_secs": 60,
@@ -38,25 +38,25 @@
   },
   "start_price_source": {
     "request": "https://horizon.stellar.org/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-    "ledger": 66222341,
+    "ledger": 66222681,
     "network": "mainnet, read only"
   },
   "steps": [
     {
       "step": "deploy the TESTEUR asset contract",
-      "hash": "0ece023e4caad799209d3201a40d097cb13e9925a24fdf3fadb52b325de60e74"
+      "hash": "8891d2cbbc065963a39c8d20a4d31c1dbeae6d072e4f250a154a697c24de5f8e"
     },
     {
       "step": "issuer offers TESTEUR at 0.1 XLM",
-      "hash": "07012746ac43606eb472bae0b94c6d8b58f00e058d4d0ea24ac5b75fbfbfd894"
+      "hash": "1b0ccb23fa688609895618b7456174d08c795fa01b17aac921a0520b41a6a7ab"
     },
     {
       "step": "deploy the daily auction",
-      "hash": "fc42cdf99ecbb89dbe7f25fb47110b20b18266e8076c25f8be5808767bc75108"
+      "hash": "1c977b86ceebf3f97dabc9d1c08524b5178c83deb3a76c123a164001369c6652"
     },
     {
       "step": "deploy the short-round auction",
-      "hash": "0aedc7f8c601d4fb70a22f4ea44b62dc114c67ac9138387e06585389943ccacf"
+      "hash": "e0326ca943cd56d4b27867eea49a1250f22a17cd862f098ecdbb61ca703e7708"
     }
   ]
 }
