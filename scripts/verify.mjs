@@ -75,31 +75,60 @@ const ceil = (a, b) => (a + b - 1n) / b;
 function clear(orders, reference) {
   const price = (k) => reference + (reference * BigInt(k)) / 10_000n;
   const sum = (list) => list.reduce((t, o) => t + o.amount, 0n);
-  let best = null;
-  for (let k = -50; k <= 50; k++) {
-    const d = sum(orders.filter((o) => o.buy && o.limit >= price(k)));
-    const s = sum(orders.filter((o) => !o.buy && o.limit <= price(k)));
-    const matched = d < s ? d : s;
-    const left = d > s ? d - s : s - d;
-    const distance = Math.abs(k);
-    const better =
-      !best || matched > best.matched || (matched === best.matched && (left < best.left || (left === best.left && distance < best.distance)));
-    if (matched > 0n && better) best = { k, matched, left, distance };
-  }
-  if (!best) return { price: reference, matched: 0n, fill: () => 0n };
-  // the tick each limit sits on, signed so that a smaller number fills first
-  const rank = (o) => {
-    for (let k = o.buy ? 50 : -50; k >= -50 && k <= 50; k += o.buy ? -1 : 1)
-      if (o.buy ? price(k) <= o.limit : price(k) >= o.limit) return o.buy ? -k : k;
-    return Infinity;
+  // the grid step a limit sits on: a buy at or below its limit, a sell at or above
+  const level = (buy, limit) => {
+    for (let k = buy ? 50 : -50; k >= -50 && k <= 50; k += buy ? -1 : 1)
+      if (buy ? price(k) <= limit : price(k) >= limit) return k;
+    throw new Error("limit outside the window");
   };
-  const fill = (o) => {
-    const same = orders.filter((x) => x.buy === o.buy);
+  const accepts = (o, p) => (o.buy ? o.counts >= p : o.counts <= p);
+  const side = (list, buy, p) => sum(list.filter((o) => o.buy === buy && accepts(o, p)));
+  const cross = (list) => {
+    const at = [];
+    for (let k = -50; k <= 50; k++) {
+      const d = side(list, true, price(k));
+      const s = side(list, false, price(k));
+      at.push({ k, matched: d < s ? d : s });
+    }
+    const most = at.reduce((m, x) => (x.matched > m ? x.matched : m), 0n);
+    if (most === 0n) return { k: 0, matched: 0n };
+    return at
+      .filter((x) => x.matched >= most - most / 100n)
+      .sort((a, b) => Math.abs(a.k) - Math.abs(b.k) || a.k - b.k)[0];
+  };
+
+  // maker orders rank behind resting orders that accept the reference
+  const resting = orders.filter((o) => !o.maker).map((o) => ({ ...o, counts: o.limit }));
+  const cut = cross(resting);
+  const total = (buy) => sum(resting.filter((o) => o.buy === buy));
+  const left = (buy) => total(buy) - cut.matched;
+  const guard = (buy) => {
+    const firm = resting.filter((o) => o.buy === buy && accepts(o, reference));
+    if (!firm.length || sum(firm) * 10n < left(!buy)) return null;
+    const ks = firm.map((o) => level(buy, o.limit));
+    return buy ? Math.min(...ks) - 1 : Math.max(...ks) + 1;
+  };
+  const ceiling = guard(true);
+  const floor = guard(false);
+  const book = orders.map((o) => {
+    let counts = o.limit;
+    if (o.maker && o.buy && ceiling !== null && price(ceiling) < counts) counts = price(ceiling);
+    if (o.maker && !o.buy && floor !== null && price(floor) > counts) counts = price(floor);
+    return { ...o, counts };
+  });
+
+  const best = cross(book);
+  if (best.matched === 0n) return { price: reference, matched: 0n, fill: () => ({ low: 0n, high: 0n }) };
+  // smaller fills first
+  const rank = (o) => (o.buy ? -1 : 1) * level(o.buy, o.counts);
+  const fill = (order) => {
+    const o = book.find((x) => x.hash === order.hash);
+    const same = book.filter((x) => x.buy === o.buy);
     const ahead = sum(same.filter((x) => rank(x) < rank(o)));
-    const level = sum(same.filter((x) => rank(x) === rank(o)));
+    const here = sum(same.filter((x) => rank(x) === rank(o)));
     let take = best.matched - ahead;
-    take = take < 0n ? 0n : take > level ? level : take;
-    return { low: (o.amount * take) / level, high: ceil(o.amount * take, level) };
+    take = take < 0n ? 0n : take > here ? here : take;
+    return { low: (o.amount * take) / here, high: ceil(o.amount * take, here) };
   };
   return { price: price(best.k), matched: best.matched, fill };
 }
@@ -108,15 +137,17 @@ async function operation(step) {
   const tx = await getJson(`${HORIZON}/transactions/${step.hash}`);
   check(tx.successful === true, step.step, step.hash);
   const ops = await getJson(`${HORIZON}/transactions/${step.hash}/operations`);
-  return ops._embedded.records[0];
+  return { ...ops._embedded.records[0], closed: Date.parse(tx.created_at) / 1000 };
 }
 
-async function round(name, run, reference) {
-  if (!run) return check(false, `${name} is recorded`);
+async function round(name, run, config) {
+  if (!run || !config) return check(false, `${name} is recorded`);
+  const reference = config.start_price;
+  // round 0 makers: sent once the ORDER phase of the new auction had ended
+  const makersFrom = Number(config.genesis) + Number(config.order_secs);
   console.log(`\n${name}: auction ${run.auction}`);
   const orders = [];
   const claims = [];
-  let id = 1n;
   let cleared = 0;
   for (const step of run.steps) {
     if (!step.hash) continue;
@@ -124,17 +155,21 @@ async function round(name, run, reference) {
     if (op.type !== "invoke_host_function" || !op.parameters) continue;
     const [fn, ...args] = op.parameters.slice(1).map((p) => scVal(p.value));
     if (fn === "order") {
-      const [, side, amount, limit] = args;
+      const [, side, amount, limit, id] = args;
       const locked = op.asset_balance_changes[0];
-      orders.push({ id: id++, owner: locked.from, buy: side === 0n, amount, limit, locked: stroops(locked.amount) });
+      orders.push({
+        hash: step.hash, id, owner: locked.from, buy: side === 0n, amount, limit,
+        locked: stroops(locked.amount), maker: op.closed >= makersFrom,
+      });
     } else if (fn === "claim") {
-      claims.push({ id: args[0], changes: op.asset_balance_changes ?? [] });
+      const owner = op.asset_balance_changes?.[0]?.to;
+      claims.push({ owner, id: args[1], changes: op.asset_balance_changes ?? [] });
     } else if (fn === "clear") cleared++;
   }
   check(orders.length > 0 && claims.length > 0, "the round has orders and claims");
   if (name === "short_run") {
-    // ids and the round number depend on visitors, so read only the transfers
-    check(claims.every((c) => c.changes.length > 0), "both short auction claims paid out");
+    // the round number and other orders depend on visitors, so read only the transfers
+    check(claims.every((c) => c.changes.length > 0), "every short auction claim paid out");
     return;
   }
   const outcome = clear(orders, BigInt(reference));
@@ -142,7 +177,11 @@ async function round(name, run, reference) {
   check(outcome.matched > 0n, "the orders cross", `matched ${outcome.matched}`);
   check(String(outcome.price) === run.clearing_price, "price recomputed from the orders", String(outcome.price));
   for (const claim of claims) {
-    const o = orders.find((x) => x.id === claim.id);
+    const o = orders.find((x) => x.id === claim.id && x.owner === claim.owner);
+    if (!o) {
+      check(false, "a claim matches a recorded order", String(claim.id));
+      continue;
+    }
     const { low, high } = outcome.fill(o);
     const want = o.buy
       ? { base: low, quote: o.locked - ceil(high * outcome.price, SCALE) }
@@ -173,6 +212,7 @@ async function instances() {
     ["short", record.short.id, record.short],
     ["demo_run", record.demo_run?.auction, null],
   ];
+  const configs = {};
   for (const [name, id, want] of list) {
     if (!id) {
       check(false, `${name} is recorded`);
@@ -183,6 +223,7 @@ async function instances() {
     check(deployed === record.wasm_hash, `${name} ${id} runs that wasm`, deployed);
     const entry = val?.contract_instance.storage.find((e) => e.key.vec?.[0].symbol === "Config");
     const cfg = Object.fromEntries((entry?.val.map ?? []).map((e) => [e.key.symbol, Object.values(e.val)[0]]));
+    configs[name] = cfg;
     check(cfg.base === record.base.sac && cfg.quote === record.quote.sac, `${name} trades TESTEUR against USDC`);
     if (want)
       check(
@@ -192,15 +233,16 @@ async function instances() {
         `${name} settings match the record`,
       );
   }
+  return configs;
 }
 
 async function main() {
-  await instances();
+  const configs = await instances();
   console.log("\nsetup transactions");
   for (const step of record.steps) await operation(step);
   // the demo auction is new, so round 0 is priced around its start price
-  await round("demo_run", record.demo_run, record.short.start_price);
-  await round("short_run", record.short_run, record.short.start_price);
+  await round("demo_run", record.demo_run, configs.demo_run);
+  await round("short_run", record.short_run, configs.short);
   const offers = await getJson(`${HORIZON}/accounts/${record.base.issuer}/offers`);
   check(
     offers._embedded.records.some((o) => o.selling.asset_code === record.base.code && o.buying.asset_type === "native"),
