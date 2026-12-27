@@ -172,7 +172,7 @@ Buys fill by limit: importer (+10) all 30,000, maker B (-5) all 40,000, maker A 
 |---|---|---|---|
 | Treasurer | 100,000 sold | 116,883.00 USDC | 100,000 euro |
 | Importer | 30,000 | 30,000 euro + 70.20 USDC back | 35,064.90 USDC |
-| Maker B | 40,000 | 40,000 euro + 24.60 USDC back | 46,753.20 USDC |
+| Maker B | 40,000 | 40,000 euro + 23.40 USDC back | 46,753.20 USDC |
 | Maker A | 30,000 | 30,000 euro + 46,753.20 USDC back | 35,064.90 USDC |
 
 ## Known limits
