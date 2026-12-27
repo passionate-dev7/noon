@@ -118,7 +118,7 @@ timeout 900 stellar contract build >"$LOG" 2>&1 || die "build"
 WASM_HASH=$(shasum -a 256 $WASM | cut -d' ' -f1)
 echo "  auction.wasm sha256 $WASM_HASH"
 account deployer
-QUOTE=$(S contract id asset --asset "USDC:$USDC_ISSUER" --network $NET)
+QUOTE=$(S contract id asset --asset "USDC:$USDC_ISSUER" --network $NET 2>"$LOG")
 
 if [ "$MODE" = deploy ]; then
   echo "== today's mainnet rate (read only) sets the first reference price"
@@ -202,7 +202,7 @@ submit() { # name ; sends the prepared transaction, sets HASH
   local out
   out=$(S tx send --network $NET <"$CFG/$1.xdr" 2>"$LOG") || die "send $1"
   [ "$(echo "$out" | jq -r .status)" = SUCCESS ] || die "$1: prepared order did not land"
-  HASH=$(S tx hash --network $NET <"$CFG/$1.xdr")
+  HASH=$(S tx hash --network $NET <"$CFG/$1.xdr" 2>"$LOG")
 }
 
 echo "== ORDER phase: two orders prepared before either is sent, both must land"
