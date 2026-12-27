@@ -43,7 +43,7 @@ You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl` and
 ## What to know before you trade
 
 - Orders are public, so others can see the imbalance before the price is set.
-- Someone can trade with themselves to nudge the price or the next day's starting point. In our tests the largest effect left was 164 USDC per 100,000. You never trade beyond your own limit, so set one. Details are in [audit/FINDINGS.md](audit/FINDINGS.md).
+- Someone can trade with themselves to nudge the price or the next day's starting point. In our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated self-trades can shift the starting point further. You never trade beyond your own limit, so set one. Details are in [audit/FINDINGS.md](audit/FINDINGS.md).
 
 ## What is real and what is a test asset
 
