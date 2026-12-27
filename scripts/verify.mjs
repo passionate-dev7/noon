@@ -243,6 +243,21 @@ async function main() {
   // the demo auction is new, so round 0 is priced around its start price
   await round("demo_run", record.demo_run, configs.demo_run);
   await round("short_run", record.short_run, configs.short);
+  const measure = new URL("deployments/measure.json", root);
+  if (existsSync(measure)) {
+    console.log("\ncost of clear");
+    const { wasm_hash, runs } = JSON.parse(readFileSync(measure));
+    for (const run of runs) {
+      const val = await ledgerEntry(instanceKey(run.auction));
+      check(val?.contract_instance.executable.wasm === wasm_hash && wasm_hash === record.wasm_hash, `${run.orders} orders: auction runs the same wasm`);
+      const tx = await getJson(`${HORIZON}/transactions/${run.clear_tx}`);
+      check(
+        tx.successful === true && String(tx.fee_charged) === run.fee_charged_stroops,
+        `${run.orders} orders: clear succeeded and cost ${run.fee_charged_stroops} stroops`,
+        run.clear_tx,
+      );
+    }
+  }
   const offers = await getJson(`${HORIZON}/accounts/${record.base.issuer}/offers`);
   check(
     offers._embedded.records.some((o) => o.selling.asset_code === record.base.code && o.buying.asset_type === "native"),
