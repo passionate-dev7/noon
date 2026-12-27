@@ -176,7 +176,7 @@ else
 fi
 
 echo "== accounts (friendbot), trustlines, coins"
-trader treasurer 1000 0
+trader treasurer 1000 10
 trader importer 0 400
 trader holdout 50 0
 trader maker_a 0 800
@@ -189,42 +189,53 @@ step "deploy auction $A" "$HASH"
 REF=$START
 
 order() { # name, side (0 buy, 1 sell), whole TESTEUR, price ticks from the reference
-  send "$1" "$A" order --who "$(addr "$1")" --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")"
+  # --id is the trader's own number for the order; each places one per auction here
+  send "$1" "$A" order --who "$(addr "$1")" --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")" --id 1
+}
+prepare() { # same arguments as order; writes a signed transaction, simulated against the book as it is now
+  S contract invoke --id "$A" --source "$1" --network $NET --build-only -- order --who "$(addr "$1")" \
+    --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")" --id 1 2>"$LOG" |
+    S tx simulate --source-account "$1" --network $NET 2>"$LOG" |
+    S tx sign --sign-with-key "$1" --network $NET >"$CFG/$1.xdr" 2>"$LOG" || die "prepare $1"
+}
+submit() { # name ; sends the prepared transaction, sets HASH
+  local out
+  out=$(S tx send --network $NET <"$CFG/$1.xdr" 2>"$LOG") || die "send $1"
+  [ "$(echo "$out" | jq -r .status)" = SUCCESS ] || die "$1: prepared order did not land"
+  HASH=$(S tx hash --network $NET <"$CFG/$1.xdr")
 }
 
-echo "== ORDER phase"
-order treasurer 1 1000 -20
-T=$(echo "$RESULT" | tr -d '"')
+echo "== ORDER phase: two orders prepared before either is sent, both must land"
+prepare treasurer 1 1000 -20
+prepare importer 0 300 10
+submit treasurer
 step "treasurer sells 1000, limit $(price -20)" "$HASH"
-order importer 0 300 10
-I=$(echo "$RESULT" | tr -d '"')
+submit importer
 step "importer buys 300, limit $(price 10)" "$HASH"
+T=1 I=1 H=1 MA=1 MB=1
 order holdout 1 50 20
-H=$(echo "$RESULT" | tr -d '"')
 step "holdout sells 50, limit $(price 20)" "$HASH"
+refused "an id used twice by one trader" 12 holdout "$A" \
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)" --id 1
 refused "a limit no price in the window can meet" 4 holdout "$A" \
-  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 51)"
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 51)" --id 2
 refused "clear before the imbalance phase has ended" 8 deployer "$A" clear --round 0
 view "$A" imbalance --round 0 | jq -c '{price, matched, buy_left, sell_left}'
 eq "$(view "$A" imbalance --round 0 | jq -r .sell_left)" $((750 * U)) "unfilled sell size"
 
 echo "== IMBALANCE phase: makers compete to buy the unfilled 750"
 wait_phase "$A" 1
-refused "a maker on the wrong side" 6 holdout "$A" \
-  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)"
-refused "a maker above the unfilled size" 7 maker_a "$A" \
-  order --who "$(addr maker_a)" --side 0 --amount $((751 * U)) --limit_price "$(price 0)"
+refused "a maker above the whole other side" 7 maker_a "$A" \
+  order --who "$(addr maker_a)" --side 0 --amount $((1051 * U)) --limit_price "$(price 0)" --id 1
 order maker_a 0 700 -10
-MA=$(echo "$RESULT" | tr -d '"')
 step "maker_a buys up to 700, limit $(price -10)" "$HASH"
 order maker_b 0 400 -5
-MB=$(echo "$RESULT" | tr -d '"')
 step "maker_b buys up to 400, limit $(price -5)" "$HASH"
 
 echo "== CLEAR"
 wait_phase "$A" 2
 refused "a late order" 5 holdout "$A" \
-  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)"
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)" --id 3
 send deployer "$A" clear --round 0
 step "clear round 0 (anyone may call)" "$HASH"
 PRICE=$(price -10)
@@ -239,7 +250,7 @@ claim() { # name, order id, want filled (whole), want base gained, want quote ga
   who=$(addr "$1")
   base=$(balance "$BASE" "$who")
   quote=$(balance "$QUOTE" "$who")
-  send deployer "$A" claim --id "$2"
+  send deployer "$A" claim --who "$who" --id "$2"
   step "claim $1: filled $3, gets $4 TESTEUR and $5 USDC units" "$HASH"
   eq "$(echo "$RESULT" | jq -r .filled)" $(($3 * U)) "$1 filled"
   eq $(($(balance "$BASE" "$who") - base)) "$4" "$1 TESTEUR received"
@@ -271,23 +282,26 @@ if [ "$MODE" = deploy ]; then
   A=$SHORT_ID
   for _ in $(seq 1 60); do
     M=$(view "$A" market)
-    [ "$(echo "$M" | jq -r .phase)" = 0 ] && [ $(($(echo "$M" | jq -r .order_ends_at) - $(date +%s))) -gt 45 ] && break
+    [ "$(echo "$M" | jq -r .phase)" = 0 ] && [ $(($(echo "$M" | jq -r .order_ends_at) - $(date +%s))) -gt 70 ] && break
     sleep 5
   done
   ROUND=$(echo "$M" | jq -r .round)
   ENDS=$(echo "$M" | jq -r .imbalance_ends_at)
   REF=$(echo "$M" | jq -r .reference)
-  order holdout 1 50 0
-  SELL=$(echo "$RESULT" | tr -d '"')
-  step "short auction: sell 50, limit $(price 0)" "$HASH"
-  order treasurer 0 50 0
-  BUY=$(echo "$RESULT" | tr -d '"')
-  step "short auction: buy 50, limit $(price 0)" "$HASH"
+  # 1000 or more matched is what moves the reference and sets last_price
+  order maker_a 1 300 0
+  step "short auction: sell 300, limit $(price 0)" "$HASH"
+  order maker_b 1 400 0
+  step "short auction: sell 400, limit $(price 0)" "$HASH"
+  order importer 1 300 0
+  step "short auction: sell 300, limit $(price 0)" "$HASH"
+  order treasurer 0 1000 0
+  step "short auction: buy 1000, limit $(price 0)" "$HASH"
   sleep $((ENDS - $(date +%s) + 8))
   # anyone may trade and clear here, so claim (which clears if nobody has) and read the result
-  for id in "$SELL" "$BUY"; do
-    send deployer "$A" claim --id "$id"
-    step "short auction: claim order $id" "$HASH"
+  for name in maker_a maker_b importer treasurer; do
+    send deployer "$A" claim --who "$(addr "$name")" --id 1
+    step "short auction: claim for $name" "$HASH"
   done
   RESULT=$(view "$A" result --round "$ROUND")
   [ "$(echo "$RESULT" | jq -r .matched)" -gt 0 ] || die "no trade on the short auction"
