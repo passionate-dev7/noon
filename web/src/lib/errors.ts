@@ -15,7 +15,7 @@ export const CODES: Record<number, [name: string, text: string]> = {
   4: ['LimitOutsideWindow', "No price in this round's window can meet that limit."],
   5: ['WrongPhase', 'The round is not in the right phase for this.'],
   6: ['NoImbalance', 'There is nothing left to fill on that side.'],
-  7: ['AboveImbalance', 'The order is larger than what is left unfilled.'],
+  7: ['AboveImbalance', "The order is larger than the other side's orders."],
   8: ['TooEarly', 'The round has not finished its maker phase yet.'],
   9: ['AlreadyCleared', 'This round is already cleared.'],
   10: ['NoOrders', 'This round has no result.'],

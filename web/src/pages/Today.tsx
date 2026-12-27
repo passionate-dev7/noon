@@ -29,10 +29,10 @@ export function Today() {
             <Clock market={live.market} periodSecs={live.config.period_secs} />
             <Book live={live} />
             <p className="small">
-              Last auction price:{' '}
+              Last price from a round of 1,000 euros or more:{' '}
               <strong>
                 {live.market.last_trade_round == null
-                  ? 'no trade yet'
+                  ? 'none yet'
                   : `${price(live.market.last_price)} in round ${live.market.last_trade_round}`}
               </strong>
               . The testnet euro is TESTEUR, our own test asset. <ContractLink id={DEPLOYMENT.daily}>Contract</ContractLink>
