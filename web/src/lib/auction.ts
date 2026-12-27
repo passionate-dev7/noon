@@ -1,6 +1,8 @@
 import { Asset, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { addr, i128, invoke, server, u32, u64, view, withTimeout, type Progress, type Signer } from './chain.ts';
 import { errorCode } from './errors.ts';
+import { clearedRound, placedOrders, type Event, type Placed } from './events.ts';
+export type { Placed };
 
 export const SCALE = 10_000_000n;
 export const BUY = 0;
@@ -34,7 +36,7 @@ export type Market = {
 };
 export type Imbalance = { price: bigint; matched: bigint; buy_left: bigint; sell_left: bigint };
 export type Order = { round: bigint; owner: string; side: number; amount: bigint; limit_price: bigint; tick: number; locked: bigint };
-export type RoundResult = { price: bigint; matched: bigint; reference: bigint };
+export type RoundResult = { price: bigint; matched: bigint; reference: bigint; tick_bps: number };
 export type Payout = { filled: bigint; base: bigint; quote: bigint };
 
 export const config = (id: string) => view<Config>(id, 'config');
@@ -88,15 +90,13 @@ export const clear = (signer: Signer, id: string, round: bigint, progress?: Prog
 export const claim = (signer: Signer, id: string, order: bigint, progress?: Progress) =>
   invoke(signer, id, 'claim', [addr(signer.address), u64(order)], progress);
 
-export type Placed = { id: bigint; owner: string; round: bigint; side: number; amount: bigint; limit: bigint; tick: number; cancelled: boolean };
-
-/** Orders since `since` (unix seconds), rebuilt from contract events. RPC keeps events for about a week. */
-export async function orders(contract: string, since: number): Promise<Placed[]> {
+/** Contract events since `since` (unix seconds). RPC keeps them for about a week. */
+export async function events(contract: string, since: number): Promise<Event[]> {
   const { sequence } = await withTimeout(server.getLatestLedger());
   // ledgers close about every 5 s; dividing by 4 reaches back a little further than needed
   const back = Math.ceil((Date.now() / 1000 - since) / 4) + 20;
   const filters = [{ type: 'contract' as const, contractIds: [contract] }];
-  const found = new Map<string, Placed>();
+  const found: Event[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < 20; page++) {
     const res = await withTimeout(
@@ -105,29 +105,33 @@ export async function orders(contract: string, since: number): Promise<Placed[]>
       ),
       30_000,
     );
-    for (const e of res.events) {
-      const [name, owner, round] = e.topic.map((t: xdr.ScVal) => scValToNative(t));
-      if (name !== 'order_placed' && name !== 'order_cancelled') continue;
-      const d = scValToNative(e.value);
-      if (name === 'order_cancelled') {
-        const o = found.get(`${owner}:${d.id}`);
-        if (o) o.cancelled = true;
-      } else {
-        found.set(`${owner}:${d.id}`, { id: d.id, owner, round, side: Number(d.side), amount: d.amount, limit: d.limit_price, tick: Number(d.tick), cancelled: false });
-      }
-    }
+    for (const e of res.events)
+      found.push({ topics: e.topic.map((t: xdr.ScVal) => scValToNative(t)), data: scValToNative(e.value), tx: e.txHash });
     // the cursor carries the ledger it has scanned to in its upper 32 bits
     const scanned = res.cursor ? Number(BigInt(res.cursor.split('-')[0]) >> 32n) : res.latestLedger;
     if (res.cursor === cursor || scanned >= res.latestLedger) break;
     cursor = res.cursor;
   }
-  return [...found.values()];
+  return found;
 }
+
+/** The newest round that traded among the last week's, from the first of these auctions that has one. */
+export async function lastCleared(contracts: string[]) {
+  for (const id of contracts) {
+    const found = clearedRound(await events(id, Date.now() / 1000 - 6 * 86_400));
+    if (!found) continue;
+    const r = await result(id, found.round);
+    if (r) return { ...found, id, result: r };
+  }
+  return null;
+}
+
+export const orders = async (contract: string, since: number) => placedOrders(await events(contract, since));
 
 export const roundStart = (c: Config, round: bigint) => Number(c.genesis + round * c.period_secs);
 
 /** The price `ticks` steps away from the reference, as the contract builds its grid. */
-export const priceAt = (m: Market, ticks: number) => m.reference + (m.reference * BigInt(ticks) * BigInt(m.tick_bps)) / 10_000n;
+export const priceAt = (m: Pick<Market, 'reference' | 'tick_bps'>, ticks: number) => m.reference + (m.reference * BigInt(ticks) * BigInt(m.tick_bps)) / 10_000n;
 
 /** Quote locked by a buy, rounded up as the contract does. */
 export const buyCost = (amount: bigint, limit: bigint) => (amount * limit + SCALE - 1n) / SCALE;

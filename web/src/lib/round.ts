@@ -1,10 +1,10 @@
 // One full short round, played from the browser by four throwaway testnet accounts.
 import { Keypair } from '@stellar/stellar-sdk';
 import * as a from './auction.ts';
-import { buyWithXlm, friendbot, keypairSigner, trust, type Signer } from './chain.ts';
-import { UNIT } from './depth.ts';
+import { balance, buyWithXlm, friendbot, keypairSigner, sellForXlm, trust, type Signer } from './chain.ts';
+import { UNIT, toDecimal } from './depth.ts';
 import { CODES, UserError, errorCode } from './errors.ts';
-import { money, price } from './format.ts';
+import { money, percent, price } from './format.ts';
 
 export type Line = { text: string; hash?: string };
 export type Log = (line: Line) => void;
@@ -14,11 +14,12 @@ const until = async (unix: number) => sleep(Math.max(0, unix * 1000 - Date.now()
 const min = (x: bigint, y: bigint) => (x < y ? x : y);
 
 export const PLAYERS = [
-  { name: 'Treasurer', base: '10', quote: null },
-  { name: 'Importer', base: null, quote: '5' },
-  { name: 'Maker A', base: '7', quote: '10' },
-  { name: 'Maker B', base: '4', quote: '6' },
+  { name: 'Treasurer', base: '1000', euros: null },
+  { name: 'Importer', base: null, euros: 300n },
+  { name: 'Maker A', base: '700', euros: 700n },
+  { name: 'Maker B', base: '400', euros: 400n },
 ] as const;
+// a round that trades 1,000 euros or more moves the reference and resets the tick
 
 /** Asks the contract to run a call that must fail, and reports which error it answers. */
 async function refused(label: string, call: () => Promise<unknown>, expect: number, log: Log) {
@@ -35,6 +36,9 @@ async function refused(label: string, call: () => Promise<unknown>, expect: numb
 export async function playRound(id: string, log: Log) {
   const config = await a.config(id);
   const { base, quote } = await a.assets(config);
+  const { reference } = await a.market(id);
+  // each buyer gets 2% over the reference, enough for its limit on any tick size
+  const dollars = (euros: bigint) => String((euros * reference * 102n) / (100n * a.SCALE) + 1n);
   const players: Signer[] = PLAYERS.map((p) => keypairSigner(Keypair.random().secret(), p.name));
   const [treasurer, importer, makerA, makerB] = players;
 
@@ -46,7 +50,7 @@ export async function playRound(id: string, log: Log) {
       await trust(s, [base, quote]);
       const wants = [
         ...(p.base ? [{ asset: base, amount: p.base }] : []),
-        ...(p.quote ? [{ asset: quote, amount: p.quote }] : []),
+        ...(p.euros ? [{ asset: quote, amount: dollars(p.euros) }] : []),
       ];
       const sent = await buyWithXlm(s, wants);
       log({ text: `${s.name} holds ${wants.map((w) => `${w.amount} ${w.asset.getCode()}`).join(' and ')}.`, hash: sent.hash });
@@ -63,7 +67,9 @@ export async function playRound(id: string, log: Log) {
   }
   const round = m.round;
   const ids: { signer: Signer; order: bigint }[] = [];
-  const send = async (signer: Signer, side: number, amount: bigint, ticks: number) => {
+  // limits are set in basis points from the reference: a tick can be 1 to 16 of them
+  const send = async (signer: Signer, side: number, amount: bigint, bps: number) => {
+    const ticks = Math.sign(bps) * Math.max(1, Math.round(Math.abs(bps) / m.tick_bps));
     const limit = a.priceAt(m, ticks);
     const sent = await a.placeOrder(signer, id, side, amount, limit);
     ids.push({ signer, order: sent.value as bigint });
@@ -71,7 +77,7 @@ export async function playRound(id: string, log: Log) {
   };
 
   log({ text: `Round ${round} is open. Traders send orders.` });
-  await Promise.all([send(treasurer, a.SELL, 10n * UNIT, -20), send(importer, a.BUY, 3n * UNIT, 10)]);
+  await Promise.all([send(treasurer, a.SELL, 1000n * UNIT, -20), send(importer, a.BUY, 300n * UNIT, 10)]);
 
   await until(Number(m.order_ends_at) + 3);
   const imb = await a.imbalance(id, round);
@@ -81,8 +87,8 @@ export async function playRound(id: string, log: Log) {
   log({ text: `Makers see ${money(left)} euros unfilled and compete for it.` });
   const sign = side === a.BUY ? -1 : 1;
   await Promise.all([
-    send(makerA, side, min(left, 7n * UNIT), 10 * sign),
-    send(makerB, side, min(left, 4n * UNIT), 5 * sign),
+    send(makerA, side, min(left, 700n * UNIT), 5 * sign),
+    send(makerB, side, min(left, 400n * UNIT), 2 * sign),
   ]);
 
   log({ text: 'Waiting for the maker phase to close.' });
@@ -105,7 +111,10 @@ export async function playRound(id: string, log: Log) {
   }
   const result = await a.result(id, round);
   if (!result) throw new UserError('The round has no result after clearing.');
-  log({ text: `One price for everyone: ${price(result.price)} USDC per euro, ${money(result.matched)} euros traded.` });
+  const off = percent(Math.abs(Number(result.price - result.reference)) / Number(result.reference));
+  log({
+    text: `One price for everyone: ${price(result.price)} USDC per euro, ${money(result.matched)} euros traded, ${off} from the reference of ${price(result.reference)}.`,
+  });
 
   await refused('clearing the same round twice', () => a.simulateClear(id, round), 9, log);
 
@@ -117,5 +126,13 @@ export async function playRound(id: string, log: Log) {
       hash: sent.hash,
     });
   }
+  // testnet dollars are scarce, so hand them back for the next visitor
+  await Promise.all(
+    players.map(async (s) => {
+      const left = await balance(config.quote, s.address);
+      if (left) await sellForXlm(s, quote, toDecimal(left));
+    }),
+  );
+  log({ text: 'The test dollars are sold back for XLM, ready for the next visitor.' });
   log({ text: 'Done. Every order was paid from the contract at the same price.' });
 }

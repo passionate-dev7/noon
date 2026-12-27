@@ -3,7 +3,12 @@ import { levels, meet, type Level } from '../lib/book.ts';
 import { money, price } from '../lib/format.ts';
 import type { Live } from '../lib/live.ts';
 
-export function Book({ live }: { live: Live }) {
+type Shown = Pick<Live, 'result' | 'orders'> & {
+  market: Pick<Live['market'], 'reference' | 'tick_bps' | 'phase'>;
+  imbalance?: Live['imbalance'];
+};
+
+export function Book({ live }: { live: Shown }) {
   const { market, imbalance, result } = live;
   const rows = levels(live.orders);
   const max = rows.reduce((m, l) => (l.offered > m ? l.offered : l.wanted > m ? l.wanted : m), 1n);
@@ -64,6 +69,7 @@ export function Book({ live }: { live: Live }) {
           ? 'No orders in this round yet. '
           : `Unfilled at that price: ${money(now.offeredLeft)} euros offered, ${money(now.wantedLeft)} euros wanted. `}
         {market.phase === IMBALANCE &&
+          imbalance &&
           (imbalance.sell_left > 0n
             ? `Makers may buy up to ${money(imbalance.sell_left + imbalance.matched)} euros in one order. `
             : imbalance.buy_left > 0n

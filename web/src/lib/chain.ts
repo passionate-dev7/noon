@@ -195,6 +195,18 @@ export async function buyWithXlm(signer: Signer, wants: { asset: Asset; amount: 
   );
   return submit(signer, ops, false, progress);
 }
+/** Sells an asset on the testnet exchange, taking no less than 1 XLM: the point is to return it. */
+export function sellForXlm(signer: Signer, asset: Asset, amount: string) {
+  const op = Operation.pathPaymentStrictSend({
+    sendAsset: asset,
+    sendAmount: amount,
+    destination: signer.address,
+    destAsset: Asset.native(),
+    destMin: '1',
+  });
+  return submit(signer, [op], false);
+}
+
 // asked over RPC: a Horizon 404 for a new account would show up as a console error
 export async function accountExists(address: string): Promise<boolean> {
   try {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STEPS, UNIT, lossAgainst, readDepth, type Reading } from '../lib/depth.ts';
-import { money } from '../lib/format.ts';
+import { money, percent } from '../lib/format.ts';
 
 const SIZES = [1_000, 10_000, 50_000, 100_000, 250_000];
 const MIN = 100;
@@ -110,7 +110,7 @@ export function Depth() {
               </dd>
             </dl>
             <p className="muted small">
-              Loss is measured against the rate a 100 EURC order gets at the same moment. Soroswap and Curve are not measured.
+              Loss is measured against the rate a 100 EURC order gets at the same moment. This live reading asks path payments and Aquarius; scripts/depth.mjs in the repository also reads Soroswap and Phoenix.
             </p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => void load(size)}>
@@ -127,4 +127,3 @@ export function Depth() {
   );
 }
 
-export const percent = (x: number) => `${(x * 100).toFixed(Math.abs(x) < 0.1 ? 2 : 1)}%`;

@@ -6,6 +6,8 @@ export function money(v: bigint): string {
   return `${(cents / 100n).toLocaleString('en-US')}.${(cents % 100n).toString().padStart(2, '0')}`;
 }
 
+export const percent = (x: number) => `${(x * 100).toFixed(Math.abs(x) < 0.1 ? 2 : 1)}%`;
+
 /** USDC per euro. */
 export const price = (v: bigint) => (Number(v) / Number(UNIT)).toFixed(5);
 

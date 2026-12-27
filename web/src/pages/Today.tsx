@@ -1,6 +1,7 @@
 import { Book } from '../components/Book.tsx';
 import { Clock } from '../components/Clock.tsx';
 import { Depth } from '../components/Depth.tsx';
+import { LastRound } from '../components/LastRound.tsx';
 import { ContractLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import { price } from '../lib/format.ts';
@@ -8,6 +9,7 @@ import { useLive } from '../lib/live.ts';
 
 export function Today() {
   const { live, error } = useLive(DEPLOYMENT?.daily);
+  const empty = !!live && live.orders.every((o) => o.cancelled);
   return (
     <>
       <div className="intro">
@@ -17,6 +19,7 @@ export function Today() {
           compete to fill what is left over. Everyone who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
         </p>
       </div>
+      {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} />}
       <section className="panel" aria-labelledby="book-h">
         <h2 id="book-h">The daily auction</h2>
         {!DEPLOYMENT ? (
@@ -27,7 +30,7 @@ export function Today() {
           <>
             {error && <p className="bad">{error}</p>}
             <Clock market={live.market} periodSecs={live.config.period_secs} />
-            <Book live={live} />
+            {empty ? <p className="muted">No orders yet in today's round.</p> : <Book live={live} />}
             <p className="small">
               Last price from a round of 1,000 euros or more:{' '}
               <strong>
