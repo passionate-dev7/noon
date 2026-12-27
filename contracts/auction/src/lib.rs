@@ -18,6 +18,12 @@ pub const MAX_AMOUNT: i128 = 10_000_000_000_000_000;
 pub const MAX_PRICE: i128 = 10_000_000_000_000;
 pub const DRY_ROUNDS_PER_DOUBLING: u64 = 3;
 pub const MAX_DOUBLINGS: u64 = 4;
+/// A smaller trade clears, but does not move the reference or reset the tick.
+pub const MIN_REFERENCE_VOLUME: i128 = 1_000 * SCALE;
+/// Below this two ticks would share one price.
+pub const MIN_REFERENCE: i128 = 10_000;
+/// Volumes this close, as a share of the largest, count as equal: 1 / 100.
+pub const VOLUME_BAND: i128 = 100;
 const TTL_THRESHOLD: u32 = 120_960;
 const TTL_EXTEND: u32 = 518_400;
 
@@ -36,6 +42,7 @@ pub enum Error {
     AlreadyCleared = 9,
     NoOrders = 10,
     NoOrder = 11,
+    DuplicateOrder = 12,
 }
 
 #[contracttype]
@@ -137,7 +144,6 @@ struct State {
     last_trade_round: Option<u64>,
     /// The only round with orders that is not cleared yet.
     pending: Option<u64>,
-    next_id: u64,
 }
 
 /// Totals per tick for one round, so clearing never reads an order.
@@ -148,9 +154,20 @@ struct Book {
     tick_bps: u32,
     buy: Vec<i128>,
     sell: Vec<i128>,
-    /// Empty until the first maker order, then the one imbalance at the end of
-    /// the ORDER phase. A Vec because contracttype has no Option of a struct.
-    cutoff: Vec<Imbalance>,
+    /// Empty until the first maker order. A Vec because contracttype has no
+    /// Option of a struct.
+    cutoff: Vec<Cutoff>,
+}
+
+/// The ORDER phase as it ended.
+#[contracttype]
+#[derive(Clone)]
+struct Cutoff {
+    imbalance: Imbalance,
+    /// Maker buys count at this tick at most, maker sells at this one at least,
+    /// so they rank behind every resting order that accepts the reference price.
+    buy_ceiling: u32,
+    sell_floor: u32,
 }
 
 #[contracttype]
@@ -159,7 +176,9 @@ enum Key {
     State,
     Book(u64),
     Result(u64),
-    Order(u64),
+    /// Owner and the id the owner picked. Nothing another order does can change
+    /// this key, so two orders prepared at the same time both land.
+    Order(Address, u64),
 }
 
 #[contractevent]
@@ -253,19 +272,20 @@ impl Auction {
                 dry_from: 0,
                 last_trade_round: None,
                 pending: None,
-                next_id: 1,
             },
         );
         Ok(())
     }
 
-    /// Place an order in the running round and lock its funds.
+    /// Place an order in the running round and lock its funds. `id` is any
+    /// number `who` has no open order under.
     pub fn order(
         env: Env,
         who: Address,
         side: Side,
         amount: i128,
         limit_price: i128,
+        id: u64,
     ) -> Result<u64, Error> {
         who.require_auth();
         if !(MIN_AMOUNT..=MAX_AMOUNT).contains(&amount) {
@@ -280,6 +300,10 @@ impl Auction {
         let phase = phase_of(&env, &cfg, round);
         if phase == Phase::Clear {
             return Err(Error::WrongPhase);
+        }
+        let key = Key::Order(who.clone(), id);
+        if env.storage().persistent().has(&key) {
+            return Err(Error::DuplicateOrder);
         }
         // Clear the previous round first, so this round's reference price is final.
         if let Some(previous) = state.pending.filter(|p| *p < round) {
@@ -299,20 +323,28 @@ impl Auction {
                 }
             }
         };
-        let tick = snap(book.reference, book.tick_bps, side, limit_price)?;
+        let mut tick = snap(book.reference, book.tick_bps, side, limit_price)?;
 
         if phase == Phase::Imbalance {
-            let cutoff = book.cutoff.get(0).unwrap_or_else(|| indicative(&book));
-            let left = match side {
-                Side::Sell => cutoff.buy_left,
-                Side::Buy => cutoff.sell_left,
-            };
-            if left == 0 {
+            let cutoff = book.cutoff.get(0).unwrap_or_else(|| end_of_orders(&book));
+            // Up to the whole other side, filled or not: a late order that takes
+            // all of it must not stop a maker from offering those traders more.
+            let seen = &cutoff.imbalance;
+            let other = seen.matched
+                + match side {
+                    Side::Buy => seen.sell_left,
+                    Side::Sell => seen.buy_left,
+                };
+            if other == 0 {
                 return Err(Error::NoImbalance);
             }
-            if amount > left {
+            if amount > other {
                 return Err(Error::AboveImbalance);
             }
+            tick = match side {
+                Side::Buy => tick.min(cutoff.buy_ceiling),
+                Side::Sell => tick.max(cutoff.sell_floor),
+            };
             book.cutoff = Vec::from_array(&env, [cutoff]);
         }
 
@@ -327,13 +359,11 @@ impl Auction {
             Side::Sell => (&cfg.base, amount),
             Side::Buy => (&cfg.quote, mul_ceil(amount, limit_price, SCALE)),
         };
-        let id = state.next_id;
-        state.next_id += 1;
         state.pending = Some(round);
         save_state(&env, &state);
         save(
             &env,
-            &Key::Order(id),
+            &key,
             &Order {
                 round,
                 owner: who.clone(),
@@ -363,8 +393,8 @@ impl Auction {
     }
 
     /// Take an order back while its round is still in the ORDER phase.
-    pub fn cancel(env: Env, id: u64) -> Result<(), Error> {
-        let order = load_order(&env, id)?;
+    pub fn cancel(env: Env, who: Address, id: u64) -> Result<(), Error> {
+        let order = load_order(&env, &who, id)?;
         order.owner.require_auth();
         let cfg = config(&env);
         let round = current_round(&env, &cfg);
@@ -378,7 +408,7 @@ impl Auction {
         };
         levels.set(order.tick, levels.get_unchecked(order.tick) - order.amount);
         save(&env, &Key::Book(round), &book);
-        env.storage().persistent().remove(&Key::Order(id));
+        env.storage().persistent().remove(&Key::Order(who, id));
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
@@ -415,8 +445,8 @@ impl Auction {
     }
 
     /// Pay an order's fill and refund to its owner. Anyone may call.
-    pub fn claim(env: Env, id: u64) -> Result<Payout, Error> {
-        let order = load_order(&env, id)?;
+    pub fn claim(env: Env, who: Address, id: u64) -> Result<Payout, Error> {
+        let order = load_order(&env, &who, id)?;
         let cfg = config(&env);
         let result = match load_result(&env, order.round) {
             Some(result) => result,
@@ -430,7 +460,7 @@ impl Auction {
                 result
             }
         };
-        env.storage().persistent().remove(&Key::Order(id));
+        env.storage().persistent().remove(&Key::Order(who, id));
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
@@ -460,7 +490,10 @@ impl Auction {
 
     pub fn imbalance(env: Env, round: u64) -> Imbalance {
         match load_book(&env, round) {
-            Some(book) => book.cutoff.get(0).unwrap_or_else(|| indicative(&book)),
+            Some(book) => match book.cutoff.get(0) {
+                Some(cutoff) => cutoff.imbalance,
+                None => indicative(&book),
+            },
             None => Imbalance {
                 price: market(&env).reference,
                 matched: 0,
@@ -470,8 +503,8 @@ impl Auction {
         }
     }
 
-    pub fn get_order(env: Env, id: u64) -> Result<Order, Error> {
-        load_order(&env, id)
+    pub fn get_order(env: Env, who: Address, id: u64) -> Result<Order, Error> {
+        load_order(&env, &who, id)
     }
 
     pub fn result(env: Env, round: u64) -> Result<RoundResult, Error> {
@@ -509,10 +542,10 @@ fn load_result(env: &Env, round: u64) -> Option<RoundResult> {
     env.storage().persistent().get(&Key::Result(round))
 }
 
-fn load_order(env: &Env, id: u64) -> Result<Order, Error> {
+fn load_order(env: &Env, who: &Address, id: u64) -> Result<Order, Error> {
     env.storage()
         .persistent()
-        .get(&Key::Order(id))
+        .get(&Key::Order(who.clone(), id))
         .ok_or(Error::NoOrder)
 }
 
@@ -577,7 +610,10 @@ struct Cross {
     sells: i128,
 }
 
-/// Most matched, then smallest leftover, then nearest the reference, then lower.
+/// The most matched size, then nearest the reference, then lower. Volumes within
+/// 1 / VOLUME_BAND of the largest count as equal, so a tiny trade with oneself cannot
+/// pick the price. Leftovers do not count: size that does not trade costs nothing to
+/// show, so it must not move the price.
 fn cross(buy: &[i128; TICKS], sell: &[i128; TICKS]) -> Cross {
     let mut demand = [0i128; TICKS];
     let mut buys = 0;
@@ -586,20 +622,19 @@ fn cross(buy: &[i128; TICKS], sell: &[i128; TICKS]) -> Cross {
         demand[tick] = buys;
     }
     let mut sells = 0;
-    let mut best = (0i128, 0i128, 0u32, HALF);
+    let mut matched = [0i128; TICKS];
     for tick in 0..TICKS {
         sells += sell[tick];
-        let matched = demand[tick].min(sells);
-        let left = (demand[tick] - sells).abs();
-        let distance = (tick as u32).abs_diff(HALF);
-        let better = matched > best.0 || (matched == best.0 && (left, distance) < (best.1, best.2));
-        if matched > 0 && better {
-            best = (matched, left, distance, tick as u32);
-        }
+        matched[tick] = demand[tick].min(sells);
     }
+    let most = matched.iter().copied().max().unwrap_or(0);
+    let tick = (0..TICKS as u32)
+        .filter(|t| most > 0 && matched[*t as usize] >= most - most / VOLUME_BAND)
+        .min_by_key(|t| t.abs_diff(HALF))
+        .unwrap_or(HALF);
     Cross {
-        tick: best.3,
-        matched: best.0,
+        tick,
+        matched: matched[tick as usize],
         buys,
         sells,
     }
@@ -612,6 +647,25 @@ fn indicative(book: &Book) -> Imbalance {
         matched: c.matched,
         buy_left: c.buys - c.matched,
         sell_left: c.sells - c.matched,
+    }
+}
+
+/// Call only on a book without maker orders.
+fn end_of_orders(book: &Book) -> Cutoff {
+    let (buy, sell) = (levels(&book.buy), levels(&book.sell));
+    // the worst resting tick that still accepts the reference, on each side
+    let buy_tick = (HALF..TICKS as u32).find(|t| buy[*t as usize] > 0);
+    let sell_tick = (0..=HALF).rfind(|t| sell[*t as usize] > 0);
+    // Less than a tenth of what makers could fill protects nobody, it only keeps them out.
+    let imbalance = indicative(book);
+    let firm_buy: i128 = buy[HALF as usize..].iter().sum();
+    let firm_sell: i128 = sell[..=HALF as usize].iter().sum();
+    let buy_tick = buy_tick.filter(|_| firm_buy * 10 >= imbalance.sell_left);
+    let sell_tick = sell_tick.filter(|_| firm_sell * 10 >= imbalance.buy_left);
+    Cutoff {
+        imbalance,
+        buy_ceiling: buy_tick.map_or(2 * HALF, |t| t - 1),
+        sell_floor: sell_tick.map_or(0, |t| t + 1),
     }
 }
 
@@ -669,8 +723,8 @@ fn settle(env: &Env, state: &mut State, round: u64) -> RoundResult {
 
 fn apply(state: &mut State, round: u64, result: &RoundResult) {
     state.pending = None;
-    if result.matched > 0 {
-        state.price = result.price;
+    if result.matched >= MIN_REFERENCE_VOLUME {
+        state.price = result.price.max(MIN_REFERENCE);
         state.last_trade_round = Some(round);
         state.dry_from = round + 1;
     }

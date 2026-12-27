@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Breaks one money guard at a time in a scratch copy and expects the tests to go
+# red, then runs the untouched copy and expects green. Exit 1 if any mutation survives.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
+export CARGO_TARGET_DIR="$PWD/target/mutate" PROPTEST_MAX_SHRINK_ITERS=0
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R Cargo.toml Cargo.lock rust-toolchain.toml contracts "$work"/
+src="$work/contracts/auction/src/lib.rs"
+cp "$src" "$work/orig"
+survived=0
+
+run() { (cd "$work" && timeout 900 cargo test --release -p auction 2>&1); }
+
+mutate() { # name, exact source text, replacement
+  cp "$work/orig" "$src"
+  FROM="$2" TO="$3" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$src"
+  if cmp -s "$src" "$work/orig"; then echo "STALE  $1: source text not found"; exit 1; fi
+  if out=$(run); then
+    echo "SURVIVED  $1"
+    survived=1
+  else
+    if ! grep -q '^test result: FAILED' <<<"$out"; then
+      echo "$out" | tail -20
+      echo "BROKEN BUILD  $1"
+      exit 1
+    fi
+    echo "RED    $1"
+    grep -E '^    test::' <<<"$out" | sed 's/^ */         /'
+    grep -E '^test result' <<<"$out" | head -1 | sed 's/^/         /'
+  fi
+}
+
+mutate "M1 a buy locks the rounded up cost of its limit" \
+  'mul_ceil(amount, limit_price, SCALE)),' \
+  'amount * limit_price / SCALE),'
+mutate "M2 a marginal buyer pays on the rounded up share" \
+  'order.locked - mul_ceil(high, result.price, SCALE)' \
+  'order.locked - mul_ceil(low, result.price, SCALE)'
+mutate "M3 a marginal seller gives the rounded up share" \
+  'base: order.amount - high,' \
+  'base: order.amount - low,'
+mutate "M4 a seller is paid on the rounded down share" \
+  'quote: low * result.price / SCALE,' \
+  'quote: high * result.price / SCALE,'
+mutate "M5 an order is claimed once" \
+  'env.storage().persistent().remove(&Key::Order(id));
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
+        let payout' \
+  'let payout'
+mutate "M6 only the owner cancels" \
+  'order.owner.require_auth();' \
+  ''
+mutate "M7 no cancel after the ORDER phase" \
+  'order.round != round || phase_of(&env, &cfg, round) != Phase::Order' \
+  'order.round != round'
+mutate "M8 no clear before the IMBALANCE phase ends" \
+  'if env.ledger().timestamp() < clear_at(&cfg, round) {' \
+  'if env.ledger().timestamp() < cfg.genesis {'
+mutate "M9 no claim, so no clearing, before the IMBALANCE phase ends" \
+  'if env.ledger().timestamp() < clear_at(&cfg, order.round) {' \
+  'if env.ledger().timestamp() < cfg.genesis {'
+mutate "M10 a round is cleared once" \
+  'if load_result(&env, round).is_some() {
+            return Err(Error::AlreadyCleared);
+        }' \
+  ''
+mutate "M11 makers only fill what is unfilled" \
+  'Side::Sell => cutoff.buy_left,
+                Side::Buy => cutoff.sell_left,' \
+  'Side::Sell => MAX_AMOUNT,
+                Side::Buy => MAX_AMOUNT,'
+mutate "M12 a limit is never snapped to a worse price" \
+  'Side::Buy => ticks.rfind(|t| price_at(reference, tick_bps, *t) <= limit),' \
+  'Side::Buy => ticks.find(|t| price_at(reference, tick_bps, *t) >= limit),'
+mutate "M13 better limits fill first" \
+  'margin(&buy, (0..TICKS).rev(), c.matched)' \
+  'margin(&buy, 0..TICKS, c.matched)'
+mutate "M14 the previous round is cleared before a new one is priced" \
+  'settle(&env, &mut state, previous);' \
+  'let _ = previous;'
+mutate "M15 a trade resets the tick" \
+  'state.dry_from = round + 1;' \
+  ''
+
+cp "$work/orig" "$src"
+if out=$(run); then
+  echo "GREEN  untouched source"
+  grep -E '^test result' <<<"$out" | head -1 | sed 's/^/         /'
+else
+  echo "$out" | tail -20
+  exit 1
+fi
+exit $survived

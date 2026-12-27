@@ -1,0 +1,62 @@
+{
+  "network": "testnet",
+  "passphrase": "Test SDF Network ; September 2015",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "horizon": "https://horizon-testnet.stellar.org",
+  "deployed_at": "2026-12-27T20:26:57Z",
+  "wasm_hash": "b3b1a4d3e1dba4d790da3d7e292702e0a6e150e0d063b8da8710cd40d4e37d80",
+  "base": {
+    "code": "TESTEUR",
+    "issuer": "GA2UH7SYZQOM6EH467ZLJGIOEMI5MHDQNDTYUEDGFWFET72JTDK5PNIO",
+    "sac": "CDKFA3CSXWH5GXXMK6QRN25YJ2NSIHEZDJHIWLS2FT7KK7RROZPBCHRY",
+    "test_asset": true,
+    "note": "our own test euro, not Circle EURC",
+    "offer_xlm_per_unit": "0.1"
+  },
+  "quote": {
+    "code": "USDC",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+  },
+  "daily": {
+    "id": "CCUSY3A4DB7V5RFSRCVJYYWK3LXUZYKWS4LXPU356E6LUO7TS3VX4ZSD",
+    "deploy_tx": "fc42cdf99ecbb89dbe7f25fb47110b20b18266e8076c25f8be5808767bc75108",
+    "period_secs": 86400,
+    "order_secs": 79200,
+    "imbalance_secs": 3600,
+    "start_price": "10670000",
+    "tick_bps": 1
+  },
+  "short": {
+    "id": "CDQ4U6MKBMNRXR5OFI2C5ROU6DVHDNQVOD2IJVWS6JTPQCFLVOPTSFW6",
+    "deploy_tx": "0aedc7f8c601d4fb70a22f4ea44b62dc114c67ac9138387e06585389943ccacf",
+    "period_secs": 180,
+    "order_secs": 100,
+    "imbalance_secs": 60,
+    "start_price": "10670000",
+    "tick_bps": 1
+  },
+  "start_price_source": {
+    "request": "https://horizon.stellar.org/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+    "ledger": 66222341,
+    "network": "mainnet, read only"
+  },
+  "steps": [
+    {
+      "step": "deploy the TESTEUR asset contract",
+      "hash": "0ece023e4caad799209d3201a40d097cb13e9925a24fdf3fadb52b325de60e74"
+    },
+    {
+      "step": "issuer offers TESTEUR at 0.1 XLM",
+      "hash": "07012746ac43606eb472bae0b94c6d8b58f00e058d4d0ea24ac5b75fbfbfd894"
+    },
+    {
+      "step": "deploy the daily auction",
+      "hash": "fc42cdf99ecbb89dbe7f25fb47110b20b18266e8076c25f8be5808767bc75108"
+    },
+    {
+      "step": "deploy the short-round auction",
+      "hash": "0aedc7f8c601d4fb70a22f4ea44b62dc114c67ac9138387e06585389943ccacf"
+    }
+  ]
+}

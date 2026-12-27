@@ -1,0 +1,299 @@
+#!/usr/bin/env bash
+# Noon on Stellar testnet, end to end, from fresh friendbot accounts.
+#
+#   scripts/demo.sh          build, deploy your own auction, run one full round, print every hash
+#   scripts/demo.sh deploy   issue TESTEUR, deploy the daily and short-round auctions,
+#                            run one round and write deployments/testnet.json
+#
+# Needs stellar CLI 30, jq, curl and timeout. No key of ours is needed for the first form.
+# Keys are written only under .stellar/ (gitignored). Testnet only; mainnet is only read.
+#
+# TESTEUR is our own test euro, not Circle's EURC. USDC is Circle's testnet USDC.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
+
+NET=testnet
+HORIZON=https://horizon-testnet.stellar.org
+USDC_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+OUT=deployments/testnet.json
+WASM=target/wasm32v1-none/release/auction.wasm
+U=10000000
+# seconds: period, ORDER, IMBALANCE
+DAILY="86400 79200 3600"
+SHORT="180 100 60"
+OWN="3600 75 75"
+
+MODE=${1:-play}
+case $MODE in play | deploy) ;; *) echo "usage: $0 [deploy]" >&2; exit 2 ;; esac
+[ "$MODE" = deploy ] || [ -f "$OUT" ] || { echo "$OUT is missing" >&2; exit 1; }
+
+CFG="$PWD/.stellar/$MODE-$(date +%s)"
+mkdir -p "$CFG"
+chmod 700 .stellar "$CFG"
+printf '[settings]\ndotenv_parent_resolution = false\n' >"$CFG/config.toml"
+LOG="$CFG/last.log"
+STEPS="$CFG/steps.jsonl"
+: >"$STEPS"
+
+die() { echo "FAIL: $*" >&2; [ -s "$LOG" ] && tail -20 "$LOG" >&2; exit 1; }
+S() { timeout 180 stellar --config-dir "$CFG" "$@"; }
+addr() { S keys address "$1" 2>/dev/null; }
+last_hash() { grep -oE 'Signing transaction: [0-9a-f]{64}' "$LOG" | tail -1 | awk '{print $NF}'; }
+step() { # label, hash
+  [ -n "$2" ] || die "no transaction hash for: $1"
+  jq -nc --arg s "$1" --arg h "$2" '{step:$s, hash:$h}' >>"$STEPS"
+  printf '  %-52s %s\n' "$1" "$2"
+}
+account() { S keys generate "$1" --network $NET --fund >"$LOG" 2>&1 || die "friendbot $1"; }
+classic() { # source, tx new subcommand and args ; sets HASH
+  local src=$1
+  shift
+  S tx new "$@" --source "$src" --network $NET >"$LOG" 2>&1 || die "tx $*"
+  HASH=$(last_hash)
+}
+send() { # source, contract, fn args... ; sets RESULT and HASH
+  local src=$1 id=$2
+  shift 2
+  RESULT=$(S contract invoke --id "$id" --source "$src" --network $NET --send=yes -- "$@" 2>"$LOG") || die "invoke $*"
+  HASH=$(last_hash)
+}
+view() { # contract, fn args...
+  local id=$1
+  shift
+  S contract invoke --id "$id" --source deployer --network $NET --send=no -- "$@" 2>"$LOG" || die "view $*"
+}
+refused() { # label, contract error code, source, contract, fn args...
+  local label=$1 code=$2 src=$3 id=$4
+  shift 4
+  if S contract invoke --id "$id" --source "$src" --network $NET --send=yes -- "$@" >"$LOG" 2>&1; then
+    die "$label: expected a refusal"
+  fi
+  grep -q "Error(Contract, #$code)" "$LOG" || die "$label: wrong error"
+  jq -nc --arg s "$label" --arg e "Error(Contract, #$code)" '{step:$s, refused:$e}' >>"$STEPS"
+  printf '  %-52s refused, Error(Contract, #%s)\n' "$label" "$code"
+}
+eq() { [ "$1" = "$2" ] || die "$3: got $1, want $2"; }
+balance() { view "$1" balance --id "$2" | tr -d '"'; }
+deploy_auction() { # base sac, quote sac, "period order imbalance", start price ; sets ID and HASH
+  local period order imbalance
+  read -r period order imbalance <<<"$3"
+  ID=$(S contract deploy --wasm "$WASM" --source deployer --network $NET -- \
+    --base "$1" --quote "$2" --period_secs "$period" --order_secs "$order" \
+    --imbalance_secs "$imbalance" --start_price "$4" --tick_bps 1 2>"$LOG") || die "deploy auction"
+  HASH=$(last_hash)
+}
+trader() { # name, whole TESTEUR to buy, whole USDC to buy
+  account "$1"
+  if [ "$2" -gt 0 ]; then
+    classic "$1" change-trust --line "TESTEUR:$ISSUER"
+    classic "$1" path-payment-strict-receive --send-asset native --send-max $(($2 * U)) \
+      --destination "$(addr "$1")" --dest-asset "TESTEUR:$ISSUER" --dest-amount $(($2 * U))
+    step "$1 buys $2 TESTEUR with XLM on the DEX" "$HASH"
+  else
+    classic "$1" change-trust --line "TESTEUR:$ISSUER"
+  fi
+  classic "$1" change-trust --line "USDC:$USDC_ISSUER"
+  if [ "$3" -gt 0 ]; then
+    classic "$1" path-payment-strict-receive --send-asset native --send-max $(($3 * 2 * U)) \
+      --destination "$(addr "$1")" --dest-asset "USDC:$USDC_ISSUER" --dest-amount $(($3 * U))
+    step "$1 buys $3 USDC with XLM on the DEX" "$HASH"
+  fi
+}
+wait_phase() { # contract, phase (1 imbalance, 2 clear)
+  local i phase
+  for i in $(seq 1 60); do
+    phase=$(view "$1" market | jq -r .phase)
+    [ "$phase" -ge "$2" ] && return 0
+    sleep 5
+  done
+  die "phase $2 never came"
+}
+price() { echo $((REF + REF * ($1) / 10000)); }
+ceil() { echo $((($1 + U - 1) / U)); }
+
+command -v jq >/dev/null || die "jq is needed"
+echo "== build"
+timeout 900 stellar contract build >"$LOG" 2>&1 || die "build"
+WASM_HASH=$(shasum -a 256 $WASM | cut -d' ' -f1)
+echo "  auction.wasm sha256 $WASM_HASH"
+account deployer
+QUOTE=$(S contract id asset --asset "USDC:$USDC_ISSUER" --network $NET)
+
+if [ "$MODE" = deploy ]; then
+  echo "== today's mainnet rate (read only) sets the first reference price"
+  EURC_ISSUER=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2
+  MAIN=https://horizon.stellar.org
+  RATE_URL="$MAIN/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=$EURC_ISSUER&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+  LEDGER=$(curl -sS -m 30 "$MAIN/" | jq -r .history_latest_ledger)
+  # USDC for 100 EURC, rounded to 0.0001 USDC per euro
+  START=$(curl -sS -m 30 "$RATE_URL" | jq -r '[._embedded.records[].destination_amount | tonumber] | max | (. * 100 | round) * 1000')
+  [ "$START" -gt 5000000 ] && [ "$START" -lt 20000000 ] || die "implausible rate $START"
+  echo "  start_price $START at ledger $LEDGER"
+
+  echo "== TESTEUR, our own test euro, sold for XLM on the testnet DEX"
+  account issuer
+  ISSUER=$(addr issuer)
+  BASE=$(S contract asset deploy --asset "TESTEUR:$ISSUER" --source issuer --network $NET 2>"$LOG") || die "asset deploy"
+  step "deploy the TESTEUR asset contract" "$(last_hash)"
+  classic issuer manage-sell-offer --selling "TESTEUR:$ISSUER" --buying native \
+    --amount $((1000000000 * U)) --price 1:10
+  step "issuer offers TESTEUR at 0.1 XLM" "$HASH"
+
+  echo "== auctions"
+  deploy_auction "$BASE" "$QUOTE" "$DAILY" "$START"
+  DAILY_ID=$ID DAILY_TX=$HASH
+  step "deploy the daily auction" "$HASH"
+  deploy_auction "$BASE" "$QUOTE" "$SHORT" "$START"
+  SHORT_ID=$ID SHORT_TX=$HASH
+  step "deploy the short-round auction" "$HASH"
+  instance() { # id, deploy tx, "period order imbalance"
+    local period order imbalance
+    read -r period order imbalance <<<"$3"
+    jq -nc --arg id "$1" --arg tx "$2" --argjson p "$period" --argjson o "$order" --argjson i "$imbalance" \
+      --arg s "$START" '{id:$id, deploy_tx:$tx, period_secs:$p, order_secs:$o, imbalance_secs:$i, start_price:$s, tick_bps:1}'
+  }
+  mkdir -p deployments
+  jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg wasm "$WASM_HASH" --arg base "$BASE" \
+    --arg issuer "$ISSUER" --arg quote "$QUOTE" --arg qi "$USDC_ISSUER" --arg url "$RATE_URL" --argjson ledger "$LEDGER" \
+    --argjson daily "$(instance "$DAILY_ID" "$DAILY_TX" "$DAILY")" \
+    --argjson short "$(instance "$SHORT_ID" "$SHORT_TX" "$SHORT")" \
+    --slurpfile steps "$STEPS" \
+    '{network:"testnet", passphrase:"Test SDF Network ; September 2015",
+      rpc:"https://soroban-testnet.stellar.org", horizon:"https://horizon-testnet.stellar.org",
+      deployed_at:$at, wasm_hash:$wasm,
+      base:{code:"TESTEUR", issuer:$issuer, sac:$base, test_asset:true,
+            note:"our own test euro, not Circle EURC", offer_xlm_per_unit:"0.1"},
+      quote:{code:"USDC", issuer:$qi, sac:$quote},
+      daily:$daily, short:$short,
+      start_price_source:{request:$url, ledger:$ledger, network:"mainnet, read only"},
+      steps:$steps}' >"$OUT"
+  : >"$STEPS"
+else
+  BASE=$(jq -r .base.sac "$OUT")
+  ISSUER=$(jq -r .base.issuer "$OUT")
+  START=$(jq -r .short.start_price "$OUT")
+fi
+
+echo "== accounts (friendbot), trustlines, coins"
+trader treasurer 1000 0
+trader importer 0 400
+trader holdout 50 0
+trader maker_a 0 800
+trader maker_b 0 500
+
+echo "== your own auction: ORDER 75s, IMBALANCE 75s"
+deploy_auction "$BASE" "$QUOTE" "$OWN" "$START"
+A=$ID
+step "deploy auction $A" "$HASH"
+REF=$START
+
+order() { # name, side (0 buy, 1 sell), whole TESTEUR, price ticks from the reference
+  send "$1" "$A" order --who "$(addr "$1")" --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")"
+}
+
+echo "== ORDER phase"
+order treasurer 1 1000 -20
+T=$(echo "$RESULT" | tr -d '"')
+step "treasurer sells 1000, limit $(price -20)" "$HASH"
+order importer 0 300 10
+I=$(echo "$RESULT" | tr -d '"')
+step "importer buys 300, limit $(price 10)" "$HASH"
+order holdout 1 50 20
+H=$(echo "$RESULT" | tr -d '"')
+step "holdout sells 50, limit $(price 20)" "$HASH"
+refused "a limit no price in the window can meet" 4 holdout "$A" \
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 51)"
+refused "clear before the imbalance phase has ended" 8 deployer "$A" clear --round 0
+view "$A" imbalance --round 0 | jq -c '{price, matched, buy_left, sell_left}'
+eq "$(view "$A" imbalance --round 0 | jq -r .sell_left)" $((750 * U)) "unfilled sell size"
+
+echo "== IMBALANCE phase: makers compete to buy the unfilled 750"
+wait_phase "$A" 1
+refused "a maker on the wrong side" 6 holdout "$A" \
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)"
+refused "a maker above the unfilled size" 7 maker_a "$A" \
+  order --who "$(addr maker_a)" --side 0 --amount $((751 * U)) --limit_price "$(price 0)"
+order maker_a 0 700 -10
+MA=$(echo "$RESULT" | tr -d '"')
+step "maker_a buys up to 700, limit $(price -10)" "$HASH"
+order maker_b 0 400 -5
+MB=$(echo "$RESULT" | tr -d '"')
+step "maker_b buys up to 400, limit $(price -5)" "$HASH"
+
+echo "== CLEAR"
+wait_phase "$A" 2
+refused "a late order" 5 holdout "$A" \
+  order --who "$(addr holdout)" --side 1 --amount $U --limit_price "$(price 0)"
+send deployer "$A" clear --round 0
+step "clear round 0 (anyone may call)" "$HASH"
+PRICE=$(price -10)
+eq "$(echo "$RESULT" | jq -r .price)" "$PRICE" "clearing price"
+eq "$(echo "$RESULT" | jq -r .matched)" $((1000 * U)) "matched"
+echo "  one price for everyone: $PRICE (USDC per TESTEUR, 7 decimals), 1000 matched"
+refused "a second clear" 9 deployer "$A" clear --round 0
+
+echo "== claims, sent by a third party, paid to the owners"
+claim() { # name, order id, want filled (whole), want base gained, want quote gained
+  local who base quote
+  who=$(addr "$1")
+  base=$(balance "$BASE" "$who")
+  quote=$(balance "$QUOTE" "$who")
+  send deployer "$A" claim --id "$2"
+  step "claim $1: filled $3, gets $4 TESTEUR and $5 USDC units" "$HASH"
+  eq "$(echo "$RESULT" | jq -r .filled)" $(($3 * U)) "$1 filled"
+  eq $(($(balance "$BASE" "$who") - base)) "$4" "$1 TESTEUR received"
+  eq $(($(balance "$QUOTE" "$who") - quote)) "$5" "$1 USDC received"
+}
+cost() { ceil $(($1 * U * PRICE)); } # whole TESTEUR bought at the one price
+refund() { echo $(($(ceil $(($1 * U * $(price "$2")))) - $(cost "$3"))); } # amount, limit ticks, filled
+claim treasurer "$T" 1000 0 $((1000 * U * PRICE / U))
+claim importer "$I" 300 $((300 * U)) "$(refund 300 10 300)"
+claim holdout "$H" 0 $((50 * U)) 0
+claim maker_b "$MB" 400 $((400 * U)) "$(refund 400 -5 400)"
+claim maker_a "$MA" 300 $((300 * U)) "$(refund 700 -10 300)"
+eq "$(balance "$BASE" "$A")" 0 "TESTEUR left in the auction"
+eq "$(balance "$QUOTE" "$A")" 0 "USDC left in the auction"
+echo "  the auction holds nothing after the claims"
+
+run_record() { # auction, price
+  jq -n --arg id "$1" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg price "$2" --slurpfile steps "$STEPS" \
+    '{auction:$id, run_at:$at, clearing_price:$price, steps:$steps}'
+}
+RUN=$(run_record "$A" "$PRICE")
+echo "$RUN" >"$CFG/run.json"
+
+if [ "$MODE" = deploy ]; then
+  jq --argjson run "$RUN" '.demo_run = $run' "$OUT" >"$CFG/out.json"
+  cp "$CFG/out.json" "$OUT"
+  echo "== one round on the shared short auction, so it shows a last price"
+  : >"$STEPS"
+  A=$SHORT_ID
+  for _ in $(seq 1 60); do
+    M=$(view "$A" market)
+    [ "$(echo "$M" | jq -r .phase)" = 0 ] && [ $(($(echo "$M" | jq -r .order_ends_at) - $(date +%s))) -gt 45 ] && break
+    sleep 5
+  done
+  ROUND=$(echo "$M" | jq -r .round)
+  ENDS=$(echo "$M" | jq -r .imbalance_ends_at)
+  REF=$(echo "$M" | jq -r .reference)
+  order holdout 1 50 0
+  SELL=$(echo "$RESULT" | tr -d '"')
+  step "short auction: sell 50, limit $(price 0)" "$HASH"
+  order treasurer 0 50 0
+  BUY=$(echo "$RESULT" | tr -d '"')
+  step "short auction: buy 50, limit $(price 0)" "$HASH"
+  sleep $((ENDS - $(date +%s) + 8))
+  # anyone may trade and clear here, so claim (which clears if nobody has) and read the result
+  for id in "$SELL" "$BUY"; do
+    send deployer "$A" claim --id "$id"
+    step "short auction: claim order $id" "$HASH"
+  done
+  RESULT=$(view "$A" result --round "$ROUND")
+  [ "$(echo "$RESULT" | jq -r .matched)" -gt 0 ] || die "no trade on the short auction"
+  SHORT_RUN=$(run_record "$A" "$(echo "$RESULT" | jq -r .price)")
+  jq --argjson short "$SHORT_RUN" '.short_run = $short' "$OUT" >"$CFG/out.json"
+  cp "$CFG/out.json" "$OUT"
+  echo "== wrote $OUT"
+fi
+echo "== PASS. Check any hash at https://stellar.expert/explorer/testnet/tx/<hash>"

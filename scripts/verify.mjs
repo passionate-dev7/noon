@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// Read-only check of deployments/testnet.json against the network. No keys, no
+// dependencies (Node 22). Exit 1 on any mismatch.
+//
+// For each recorded round it reads the orders' signed arguments from the chain,
+// works out the price and every fill again with its own code, and compares the
+// result with what the claim transactions actually moved.
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+
+const root = new URL("..", import.meta.url);
+const record = JSON.parse(readFileSync(new URL("deployments/testnet.json", root)));
+const { rpc: RPC, horizon: HORIZON } = record;
+const SCALE = 10_000_000n;
+
+let failed = 0;
+function check(ok, label, detail = "") {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"}  ${label}${detail ? `  ${detail}` : ""}`);
+}
+
+async function getJson(url, init = {}) {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`${res.status} from ${url}`);
+  return res.json();
+}
+
+async function ledgerEntry(key) {
+  const out = await getJson(RPC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getLedgerEntries",
+      params: { keys: [key], xdrFormat: "json" },
+    }),
+  });
+  if (out.error) throw new Error(JSON.stringify(out.error));
+  return out.result.entries?.[0]?.dataJson.contract_data.val ?? null;
+}
+
+// Strkey (C...) to its 32 raw bytes.
+function strkey(s) {
+  let bits = 0;
+  let value = 0;
+  const bytes = [];
+  for (const c of s) {
+    value = ((value << 5) | "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c)) & 0xfff;
+    bits += 5;
+    if (bits >= 8) bytes.push((value >> (bits -= 8)) & 0xff);
+  }
+  return Buffer.from(bytes.slice(1, -2));
+}
+
+const u32 = (n) => Buffer.from([n >>> 24, n >>> 16, n >>> 8, n].map((x) => x & 0xff));
+// LedgerKey for a contract instance: contract data, contract address, instance key, persistent.
+const instanceKey = (id) => Buffer.concat([u32(6), u32(1), strkey(id), u32(20), u32(1)]).toString("base64");
+
+// The three argument types an order uses.
+function scVal(base64) {
+  const b = Buffer.from(base64, "base64");
+  const type = b.readUInt32BE(0);
+  if (type === 3) return BigInt(b.readUInt32BE(4));
+  if (type === 5) return b.readBigUInt64BE(4);
+  if (type === 10) return (b.readBigInt64BE(4) << 64n) + b.readBigUInt64BE(12);
+  if (type === 15) return b.subarray(8, 8 + b.readUInt32BE(4)).toString();
+  return null;
+}
+
+const stroops = (s) => BigInt(s.replace(".", ""));
+const ceil = (a, b) => (a + b - 1n) / b;
+
+/** The clearing rule, written again from contracts/INTERFACE.md. */
+function clear(orders, reference) {
+  const price = (k) => reference + (reference * BigInt(k)) / 10_000n;
+  const sum = (list) => list.reduce((t, o) => t + o.amount, 0n);
+  let best = null;
+  for (let k = -50; k <= 50; k++) {
+    const d = sum(orders.filter((o) => o.buy && o.limit >= price(k)));
+    const s = sum(orders.filter((o) => !o.buy && o.limit <= price(k)));
+    const matched = d < s ? d : s;
+    const left = d > s ? d - s : s - d;
+    const distance = Math.abs(k);
+    const better =
+      !best || matched > best.matched || (matched === best.matched && (left < best.left || (left === best.left && distance < best.distance)));
+    if (matched > 0n && better) best = { k, matched, left, distance };
+  }
+  if (!best) return { price: reference, matched: 0n, fill: () => 0n };
+  // the tick each limit sits on, signed so that a smaller number fills first
+  const rank = (o) => {
+    for (let k = o.buy ? 50 : -50; k >= -50 && k <= 50; k += o.buy ? -1 : 1)
+      if (o.buy ? price(k) <= o.limit : price(k) >= o.limit) return o.buy ? -k : k;
+    return Infinity;
+  };
+  const fill = (o) => {
+    const same = orders.filter((x) => x.buy === o.buy);
+    const ahead = sum(same.filter((x) => rank(x) < rank(o)));
+    const level = sum(same.filter((x) => rank(x) === rank(o)));
+    let take = best.matched - ahead;
+    take = take < 0n ? 0n : take > level ? level : take;
+    return { low: (o.amount * take) / level, high: ceil(o.amount * take, level) };
+  };
+  return { price: price(best.k), matched: best.matched, fill };
+}
+
+async function operation(step) {
+  const tx = await getJson(`${HORIZON}/transactions/${step.hash}`);
+  check(tx.successful === true, step.step, step.hash);
+  const ops = await getJson(`${HORIZON}/transactions/${step.hash}/operations`);
+  return ops._embedded.records[0];
+}
+
+async function round(name, run, reference) {
+  if (!run) return check(false, `${name} is recorded`);
+  console.log(`\n${name}: auction ${run.auction}`);
+  const orders = [];
+  const claims = [];
+  let id = 1n;
+  let cleared = 0;
+  for (const step of run.steps) {
+    if (!step.hash) continue;
+    const op = await operation(step);
+    if (op.type !== "invoke_host_function" || !op.parameters) continue;
+    const [fn, ...args] = op.parameters.slice(1).map((p) => scVal(p.value));
+    if (fn === "order") {
+      const [, side, amount, limit] = args;
+      const locked = op.asset_balance_changes[0];
+      orders.push({ id: id++, owner: locked.from, buy: side === 0n, amount, limit, locked: stroops(locked.amount) });
+    } else if (fn === "claim") {
+      claims.push({ id: args[0], changes: op.asset_balance_changes ?? [] });
+    } else if (fn === "clear") cleared++;
+  }
+  check(orders.length > 0 && claims.length > 0, "the round has orders and claims");
+  if (name === "short_run") {
+    // ids and the round number depend on visitors, so read only the transfers
+    check(claims.every((c) => c.changes.length > 0), "both short auction claims paid out");
+    return;
+  }
+  const outcome = clear(orders, BigInt(reference));
+  check(cleared === 1, "the round was cleared once");
+  check(outcome.matched > 0n, "the orders cross", `matched ${outcome.matched}`);
+  check(String(outcome.price) === run.clearing_price, "price recomputed from the orders", String(outcome.price));
+  for (const claim of claims) {
+    const o = orders.find((x) => x.id === claim.id);
+    const { low, high } = outcome.fill(o);
+    const want = o.buy
+      ? { base: low, quote: o.locked - ceil(high * outcome.price, SCALE) }
+      : { base: o.amount - high, quote: (low * outcome.price) / SCALE };
+    const got = { base: 0n, quote: 0n };
+    for (const c of claim.changes) {
+      if (c.from !== run.auction || c.to !== o.owner) continue;
+      if (c.asset_issuer === record.base.issuer) got.base += stroops(c.amount);
+      if (c.asset_issuer === record.quote.issuer) got.quote += stroops(c.amount);
+    }
+    check(
+      got.base === want.base && got.quote === want.quote,
+      `order ${o.id} ${o.buy ? "buy " : "sell"} ${o.amount / SCALE} paid as the rule says`,
+      `base ${got.base} quote ${got.quote}`,
+    );
+  }
+}
+
+async function instances() {
+  console.log("contracts");
+  const wasm = new URL("target/wasm32v1-none/release/auction.wasm", root);
+  if (existsSync(wasm)) {
+    const local = createHash("sha256").update(readFileSync(wasm)).digest("hex");
+    check(local === record.wasm_hash, "your local build matches the recorded wasm hash", local);
+  } else console.log("skip  no local build (stellar contract build), hashes compared with the record only");
+  const list = [
+    ["daily", record.daily.id, record.daily],
+    ["short", record.short.id, record.short],
+    ["demo_run", record.demo_run?.auction, null],
+  ];
+  for (const [name, id, want] of list) {
+    if (!id) {
+      check(false, `${name} is recorded`);
+      continue;
+    }
+    const val = await ledgerEntry(instanceKey(id));
+    const deployed = val?.contract_instance.executable.wasm;
+    check(deployed === record.wasm_hash, `${name} ${id} runs that wasm`, deployed);
+    const entry = val?.contract_instance.storage.find((e) => e.key.vec?.[0].symbol === "Config");
+    const cfg = Object.fromEntries((entry?.val.map ?? []).map((e) => [e.key.symbol, Object.values(e.val)[0]]));
+    check(cfg.base === record.base.sac && cfg.quote === record.quote.sac, `${name} trades TESTEUR against USDC`);
+    if (want)
+      check(
+        ["period_secs", "order_secs", "imbalance_secs", "start_price", "tick_bps"].every(
+          (k) => String(cfg[k]) === String(want[k]),
+        ),
+        `${name} settings match the record`,
+      );
+  }
+}
+
+async function main() {
+  await instances();
+  console.log("\nsetup transactions");
+  for (const step of record.steps) await operation(step);
+  // the demo auction is new, so round 0 is priced around its start price
+  await round("demo_run", record.demo_run, record.short.start_price);
+  await round("short_run", record.short_run, record.short.start_price);
+  const offers = await getJson(`${HORIZON}/accounts/${record.base.issuer}/offers`);
+  check(
+    offers._embedded.records.some((o) => o.selling.asset_code === record.base.code && o.buying.asset_type === "native"),
+    "TESTEUR is still on sale for XLM, so a visitor can get it",
+  );
+  console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+  process.exit(failed ? 1 : 0);
+}
+
+await main();

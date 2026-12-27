@@ -12,6 +12,7 @@ const START: i128 = 11_700_000;
 const T0: u64 = 1_000_000;
 
 struct World {
+    next: core::cell::Cell<u64>,
     env: Env,
     id: Address,
     base: Address,
@@ -33,6 +34,7 @@ impl World {
             (&base, &quote, PERIOD, ORDER, IMBALANCE, START, 1u32),
         );
         World {
+            next: core::cell::Cell::new(0),
             env,
             id,
             base,
@@ -61,17 +63,23 @@ impl World {
         self.env.ledger().set_timestamp(T0 + round * PERIOD + secs);
     }
 
+    fn id(&self) -> u64 {
+        self.next.set(self.next.get() + 1);
+        self.next.get()
+    }
+
     fn buy(&self, who: &Address, amount: i128, limit: i128) -> u64 {
-        self.c().order(who, &Side::Buy, &amount, &limit)
+        self.c().order(who, &Side::Buy, &amount, &limit, &self.id())
     }
 
     fn sell(&self, who: &Address, amount: i128, limit: i128) -> u64 {
-        self.c().order(who, &Side::Sell, &amount, &limit)
+        self.c()
+            .order(who, &Side::Sell, &amount, &limit, &self.id())
     }
 
     fn refuse(&self, who: &Address, side: Side, amount: i128, limit: i128, error: Error) {
         assert_eq!(
-            self.c().try_order(who, &side, &amount, &limit),
+            self.c().try_order(who, &side, &amount, &limit, &self.id()),
             Err(Ok(error))
         );
     }
@@ -107,14 +115,14 @@ fn worked_example_from_the_interface() {
     assert_eq!((r.price, r.matched), (11_688_300, 100_000 * U));
     assert_eq!((r.buy_take, r.buy_total), (30_000 * U, 70_000 * U));
 
-    let got = |id| {
-        let x = w.c().claim(&id);
+    let got = |who, id| {
+        let x = w.c().claim(who, &id);
         (x.filled, x.base, x.quote)
     };
-    assert_eq!(got(t), (100_000 * U, 0, 116_883 * U));
-    assert_eq!(got(i), (30_000 * U, 30_000 * U, 702_000_000));
-    assert_eq!(got(mb), (40_000 * U, 40_000 * U, 234_000_000));
-    assert_eq!(got(ma), (30_000 * U, 30_000 * U, 467_532 * U / 10));
+    assert_eq!(got(&treasurer, t), (100_000 * U, 0, 116_883 * U));
+    assert_eq!(got(&importer, i), (30_000 * U, 30_000 * U, 702_000_000));
+    assert_eq!(got(&b, mb), (40_000 * U, 40_000 * U, 234_000_000));
+    assert_eq!(got(&a, ma), (30_000 * U, 30_000 * U, 467_532 * U / 10));
     assert_eq!(w.bal(&w.base, &w.id), 0);
     assert_eq!(w.bal(&w.quote, &w.id), 0);
 }
@@ -133,21 +141,21 @@ fn refusals() {
 
     let id = w.sell(&x, 10 * U, p(0));
     assert_eq!(w.c().try_clear(&0), Err(Ok(Error::TooEarly)));
-    assert_eq!(w.c().try_claim(&id), Err(Ok(Error::TooEarly)));
+    assert_eq!(w.c().try_claim(&x, &id), Err(Ok(Error::TooEarly)));
 
     w.at(0, ORDER);
-    // late order on the side that is already unfilled
+    // a maker sell when nobody bought, and a maker buy larger than all that is sold
     w.refuse(&y, Side::Sell, U, p(0), Error::NoImbalance);
     w.refuse(&y, Side::Buy, 10 * U + 1, p(0), Error::AboveImbalance);
-    assert_eq!(w.c().try_cancel(&id), Err(Ok(Error::WrongPhase)));
+    assert_eq!(w.c().try_cancel(&x, &id), Err(Ok(Error::WrongPhase)));
 
     w.at(0, ORDER + IMBALANCE);
     w.refuse(&y, Side::Buy, U, p(0), Error::WrongPhase);
     w.c().clear(&0);
     assert_eq!(w.c().try_clear(&0), Err(Ok(Error::AlreadyCleared)));
-    w.c().claim(&id);
-    assert_eq!(w.c().try_claim(&id), Err(Ok(Error::NoOrder)));
-    assert_eq!(w.c().try_cancel(&id), Err(Ok(Error::NoOrder)));
+    w.c().claim(&x, &id);
+    assert_eq!(w.c().try_claim(&x, &id), Err(Ok(Error::NoOrder)));
+    assert_eq!(w.c().try_cancel(&x, &id), Err(Ok(Error::NoOrder)));
 }
 
 #[test]
@@ -159,14 +167,14 @@ fn a_round_without_a_trade_refunds_everything() {
     // nobody clears; claim does it, long after
     w.at(40, 0);
     assert_eq!(
-        w.c().claim(&s),
+        w.c().claim(&x, &s),
         Payout {
             filled: 0,
             base: 10 * U,
             quote: 0
         }
     );
-    let paid = w.c().claim(&b).quote;
+    let paid = w.c().claim(&y, &b).quote;
     assert_eq!(paid, mul_ceil(10 * U, p(-10), SCALE));
     assert_eq!(w.c().result(&0).matched, 0);
     assert_eq!(w.c().market().last_trade_round, None);
@@ -174,15 +182,14 @@ fn a_round_without_a_trade_refunds_everything() {
 }
 
 #[test]
-fn ties_go_to_leftover_then_nearest_reference_then_lower() {
-    // smallest leftover beats nearest reference
+fn equal_volume_goes_to_the_price_nearest_the_reference() {
+    // ticks 10..=30 all match 10, whatever is left over
     let w = World::new();
     let x = w.trader();
     w.buy(&x, 10 * U, p(30));
     w.sell(&x, 10 * U, p(10));
     w.buy(&x, 5 * U, p(12));
-    // ticks 10..=12: D 15, S 10. ticks 13..=30: D 10, S 10
-    assert_eq!(w.c().imbalance(&0).price, p(13));
+    assert_eq!(w.c().imbalance(&0).price, p(10));
 
     let w = World::new();
     let x = w.trader();
@@ -195,34 +202,58 @@ fn ties_go_to_leftover_then_nearest_reference_then_lower() {
     w.sell(&x, 10 * U, p(-20));
     assert_eq!(w.c().imbalance(&0).price, p(-5));
 
-    // equal distance on both sides of the reference, equal leftover: the lower
+    // the reference itself wins when it matches as much as any other price
     let w = World::new();
     let x = w.trader();
     w.buy(&x, 10 * U, p(5));
     w.buy(&x, 5 * U, p(-5));
     w.sell(&x, 10 * U, p(-5));
     w.sell(&x, 5 * U, p(5));
-    // only ticks -5 and 5 are not dominated: -5: D 15 S 10; 5: D 10 S 15; between: 10, 10
     assert_eq!(w.c().imbalance(&0).price, START);
     assert_eq!(w.c().imbalance(&0).matched, 10 * U);
 }
 
 #[test]
-fn a_dust_pair_cannot_hide_the_unfilled_size() {
+fn a_dust_pair_cannot_hide_the_size_from_makers() {
     let w = World::new();
     let (treasurer, griefer, maker) = (w.trader(), w.trader(), w.trader());
     w.sell(&treasurer, 100_000 * U, p(-10));
     w.buy(&griefer, U, p(0));
     w.sell(&griefer, U, p(-50));
     let seen = w.c().imbalance(&0);
-    // the indicative price sits below the treasurer, with no net leftover there
-    assert!(seen.price < p(-10));
+    assert_eq!(seen.price, START);
     assert_eq!((seen.matched, seen.buy_left), (U, 0));
     assert_eq!(seen.sell_left, 100_000 * U);
     w.at(0, ORDER);
     w.buy(&maker, 100_000 * U, p(-10));
     w.at(0, ORDER + IMBALANCE);
-    assert_eq!(w.c().clear(&0).matched, 100_001 * U);
+    let r = w.c().clear(&0);
+    assert_eq!((r.price, r.matched), (p(-10), 100_001 * U));
+}
+
+#[test]
+fn one_coin_cannot_keep_makers_from_a_resting_buyer() {
+    let w = World::new();
+    let (buyer, griefer, maker) = (w.trader(), w.trader(), w.trader());
+    w.buy(&buyer, 100_000 * U, p(-10));
+    w.sell(&griefer, U, p(-9));
+    w.at(0, ORDER);
+    w.sell(&maker, 100_000 * U, p(-10));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).matched, 100_000 * U);
+}
+
+/// A bid that never fills costs nothing to show, so it must not move the price.
+#[test]
+fn an_order_that_does_not_trade_cannot_set_the_price() {
+    let w = World::new();
+    let (seller, buyer) = (w.trader(), w.trader());
+    w.sell(&seller, 100_000 * U, p(1));
+    w.buy(&buyer, 100_000 * U, p(50));
+    let bid = w.buy(&seller, 2_000 * U, p(40));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, p(1));
+    assert_eq!(w.c().claim(&seller, &bid).filled, 0);
 }
 
 #[test]
@@ -235,7 +266,7 @@ fn a_maker_who_never_fills_does_not_block_others() {
     w.buy(&maker, 1_000 * U, p(-2));
     w.at(0, ORDER + IMBALANCE);
     w.c().clear(&0);
-    assert_eq!(w.c().claim(&t).filled, 1_000 * U);
+    assert_eq!(w.c().claim(&treasurer, &t).filled, 1_000 * U);
 }
 
 #[test]
@@ -256,8 +287,8 @@ fn tick_doubles_after_three_dry_rounds_and_resets_after_a_trade() {
         assert_eq!(w.c().market().tick_bps, tick, "round {round}");
     }
     w.at(12, 0);
-    w.buy(&x, U, p(0) * 2);
-    w.sell(&x, U, 1);
+    w.buy(&x, 1_000 * U, p(0) * 2);
+    w.sell(&x, 1_000 * U, 1);
     w.at(13, 0);
     // the trade in round 12 is seen before anyone calls clear
     let m = w.c().market();
@@ -272,8 +303,8 @@ fn tick_doubles_after_three_dry_rounds_and_resets_after_a_trade() {
 fn the_next_round_uses_the_last_price_even_if_nobody_cleared() {
     let w = World::new();
     let x = w.trader();
-    w.buy(&x, U, p(30));
-    w.sell(&x, U, p(30));
+    w.buy(&x, 1_000 * U, p(30));
+    w.sell(&x, 1_000 * U, p(30));
     w.at(1, 0);
     assert_eq!(w.c().market().reference, p(30));
     w.sell(&x, U, p(30));
@@ -287,11 +318,11 @@ fn the_next_round_uses_the_last_price_even_if_nobody_cleared() {
 fn a_limit_is_a_price_not_a_tick() {
     let w = World::new();
     let x = w.trader();
-    w.buy(&x, U, p(-40));
-    w.sell(&x, U, p(-40));
+    w.buy(&x, 1_000 * U, p(-40));
+    w.sell(&x, 1_000 * U, p(-40));
     w.at(1, 0);
     let id = w.sell(&x, U, p(-10));
-    let o = w.c().get_order(&id);
+    let o = w.c().get_order(&x, &id);
     let r = w.c().market().reference;
     assert_eq!(r, p(-40));
     assert!(price_at(r, 1, o.tick) >= p(-10));
@@ -309,13 +340,13 @@ fn cancel_refunds_and_needs_the_owner() {
         invoke: &MockAuthInvoke {
             contract: &w.id,
             fn_name: "cancel",
-            args: (id,).into_val(&w.env),
+            args: (x.clone(), id).into_val(&w.env),
             sub_invokes: &[],
         },
     }]);
-    assert!(w.c().try_cancel(&id).is_err());
+    assert!(w.c().try_cancel(&x, &id).is_err());
     w.env.mock_all_auths();
-    w.c().cancel(&id);
+    w.c().cancel(&x, &id);
     assert_eq!((w.bal(&w.base, &x), w.bal(&w.quote, &x)), before);
     assert_eq!(w.c().imbalance(&0).buy_left, 0);
 }
@@ -325,15 +356,136 @@ fn order_needs_the_trader_and_claim_pays_only_the_owner() {
     let w = World::new();
     let x = w.trader();
     w.env.mock_auths(&[]);
-    assert!(w.c().try_order(&x, &Side::Sell, &U, &p(0)).is_err());
+    assert!(w.c().try_order(&x, &Side::Sell, &U, &p(0), &1).is_err());
     w.env.mock_all_auths();
     let id = w.sell(&x, 5 * U, p(0));
     let held = w.bal(&w.base, &x);
     w.at(0, ORDER + IMBALANCE);
     // no authorization at all
     w.env.mock_auths(&[]);
-    w.c().claim(&id);
+    w.c().claim(&x, &id);
     assert_eq!(w.bal(&w.base, &x), held + 5 * U);
+}
+
+#[test]
+fn the_caller_picks_the_id() {
+    let w = World::new();
+    let (x, y) = (w.trader(), w.trader());
+    let order = |who: &Address, id: u64| w.c().try_order(who, &Side::Sell, &U, &p(0), &id);
+    // two people may use one number, and neither blocks the other
+    assert_eq!(order(&x, 7), Ok(Ok(7)));
+    assert_eq!(order(&y, 7), Ok(Ok(7)));
+    assert_eq!(order(&x, 7), Err(Ok(Error::DuplicateOrder)));
+    assert_eq!(w.c().get_order(&y, &7).owner, y);
+    assert_eq!(w.bal(&w.base, &w.id), 2 * U);
+    w.c().cancel(&x, &7);
+    assert_eq!(order(&x, 7), Ok(Ok(7)));
+}
+
+/// The treasurer's whole size is taken at their limit in the last second of ORDER.
+/// A maker with a better price still gets in and sets it.
+#[test]
+fn a_last_second_snipe_cannot_shut_makers_out() {
+    let w = World::new();
+    let (treasurer, sniper, maker) = (w.trader(), w.trader(), w.trader());
+    let t = w.sell(&treasurer, 100_000 * U, p(-20));
+    w.at(0, ORDER - 1);
+    let s = w.buy(&sniper, 100_000 * U, p(-20));
+    w.at(0, ORDER);
+    w.buy(&maker, 100_000 * U, p(-5));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, p(-5));
+    assert_eq!(w.c().claim(&treasurer, &t).filled, 100_000 * U);
+    assert_eq!(w.c().claim(&sniper, &s).filled, 0);
+}
+
+#[test]
+fn a_one_coin_self_trade_cannot_set_the_price() {
+    let w = World::new();
+    let (treasurer, importer) = (w.trader(), w.trader());
+    w.sell(&treasurer, 100_000 * U, p(-20));
+    w.buy(&importer, 100_000 * U, p(10));
+    w.at(0, ORDER - 1);
+    w.sell(&importer, U, p(-20));
+    w.buy(&importer, U, p(-20));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, START);
+
+    // nor beat a maker who quotes exactly what is left
+    let w = World::new();
+    let (treasurer, importer, maker) = (w.trader(), w.trader(), w.trader());
+    w.sell(&treasurer, 100_000 * U, p(-20));
+    w.buy(&importer, 30_000 * U, p(10));
+    w.sell(&importer, U, p(-20));
+    w.buy(&importer, U, p(-20));
+    w.at(0, ORDER);
+    w.buy(&maker, 70_000 * U, p(-5));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, p(-5));
+}
+
+/// A bid far below draws in a late seller, who would otherwise pass the
+/// treasurer on price. The late order counts as one tick behind the treasurer.
+#[test]
+fn a_late_order_cannot_pass_a_resting_one() {
+    let w = World::new();
+    let (treasurer, late, maker) = (w.trader(), w.trader(), w.trader());
+    let t = w.sell(&treasurer, 100_000 * U, p(-10));
+    w.buy(&late, 100_000 * U, p(-50));
+    w.at(0, ORDER);
+    w.buy(&maker, 100_000 * U, p(-5));
+    let s = w.sell(&late, 100_000 * U, p(-50));
+    assert_eq!(w.c().get_order(&late, &s).tick, HALF - 9);
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, p(-5));
+    assert_eq!(w.c().claim(&treasurer, &t).filled, 100_000 * U);
+    assert_eq!(w.c().claim(&late, &s).filled, 0);
+}
+
+/// Both sides matched at the reference. Neither a late sell far below nor any
+/// number of late bids far above takes the fill from the other side.
+#[test]
+fn late_orders_cannot_cancel_a_matched_trade() {
+    let w = World::new();
+    let (treasurer, importer) = (w.trader(), w.trader());
+    let t = w.sell(&treasurer, 100_000 * U, p(-20));
+    let i = w.buy(&importer, 100_000 * U, p(10));
+    w.at(0, ORDER);
+    w.sell(&importer, 100_000 * U, p(-50));
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.c().clear(&0).price, START);
+    assert_eq!(w.c().claim(&treasurer, &t).filled, 100_000 * U);
+    assert_eq!(w.c().claim(&importer, &i).filled, 100_000 * U);
+
+    let w = World::new();
+    let (treasurer, importer) = (w.trader(), w.trader());
+    w.sell(&treasurer, 130_000 * U, p(-20));
+    let i = w.buy(&importer, 30_000 * U, p(10));
+    w.at(0, ORDER);
+    w.buy(&treasurer, 130_000 * U, p(50));
+    w.buy(&treasurer, 130_000 * U, p(50));
+    w.at(0, ORDER + IMBALANCE);
+    w.c().clear(&0);
+    assert_eq!(w.c().claim(&importer, &i).filled, 30_000 * U);
+}
+
+#[test]
+fn small_trades_do_not_move_the_reference_or_hold_the_window_narrow() {
+    let w = World::new();
+    let x = w.trader();
+    for round in 0..12 {
+        w.at(round, 0);
+        let low = w.c().market().min_price;
+        w.sell(&x, 999 * U, low);
+        w.buy(&x, 999 * U, low);
+    }
+    w.at(12, 0);
+    let m = w.c().market();
+    assert_eq!(
+        (m.reference, m.tick_bps, m.last_trade_round),
+        (START, 16, None)
+    );
+    assert_eq!(w.c().result(&0).matched, 999 * U);
 }
 
 #[test]
