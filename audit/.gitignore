@@ -1,0 +1,4 @@
+.stellar/
+target/
+test_snapshots/
+*.log

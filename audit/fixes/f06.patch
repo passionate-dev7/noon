@@ -1,0 +1,18 @@
+--- a/contracts/auction/src/lib.rs
++++ b/contracts/auction/src/lib.rs
+@@ -670,8 +670,14 @@
+     // the worst resting tick that still accepts the reference, on each side
+     let buy_tick = (HALF..TICKS as u32).find(|t| buy[*t as usize] > 0);
+     let sell_tick = (0..=HALF).rfind(|t| sell[*t as usize] > 0);
++    // Less than a tenth of what makers could fill protects nobody, it only keeps them out.
++    let imbalance = indicative(book);
++    let firm_buy: i128 = buy[HALF as usize..].iter().sum();
++    let firm_sell: i128 = sell[..=HALF as usize].iter().sum();
++    let buy_tick = buy_tick.filter(|_| firm_buy * 10 >= imbalance.sell_left);
++    let sell_tick = sell_tick.filter(|_| firm_sell * 10 >= imbalance.buy_left);
+     Cutoff {
+-        imbalance: indicative(book),
++        imbalance,
+         buy_ceiling: buy_tick.map_or(2 * HALF, |t| t - 1),
+         sell_floor: sell_tick.map_or(0, |t| t + 1),
+     }

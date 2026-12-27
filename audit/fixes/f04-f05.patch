@@ -1,0 +1,66 @@
+--- a/contracts/auction/src/lib.rs
++++ b/contracts/auction/src/lib.rs
+@@ -315,7 +315,7 @@
+                 }
+             }
+         };
+-        let tick = snap(book.reference, book.tick_bps, side, limit_price)?;
++        let mut tick = snap(book.reference, book.tick_bps, side, limit_price)?;
+ 
+         if phase == Phase::Imbalance {
+             let cutoff = book.cutoff.get(0).unwrap_or_else(|| indicative(&book));
+@@ -329,6 +329,15 @@
+             if amount > max {
+                 return Err(Error::AboveImbalance);
+             }
++            // A late order may not price past both the cutoff price and the reference, or it
++            // would take a match from an ORDER phase order. Matches below a tenth of the
++            // unfilled size do not count, so a tiny pair cannot keep makers away.
++            let at = snap(book.reference, book.tick_bps, Side::Sell, cutoff.price)?;
++            tick = match side {
++                Side::Sell if cutoff.matched * 10 >= cutoff.buy_left => tick.max(at.min(HALF)),
++                Side::Buy if cutoff.matched * 10 >= cutoff.sell_left => tick.min(at.max(HALF)),
++                _ => tick,
++            };
+             book.cutoff = Vec::from_array(&env, [cutoff]);
+         }
+ 
+@@ -634,18 +643,30 @@
+ fn indicative(book: &Book) -> Imbalance {
+     let (buy, sell) = (levels(&book.buy), levels(&book.sell));
+     let c = cross(&buy, &sell);
+-    // Only orders that accept the reference price say which side is short. A far
+-    // off bid, or a late order taking everything at a bad price, says nothing.
+-    let firm_buy: i128 = buy[HALF as usize..].iter().sum();
+-    let firm_sell: i128 = sell[..=HALF as usize].iter().sum();
++    let (buy_left, sell_left) = (c.buys - c.matched, c.sells - c.matched);
++    // Unfilled size that accepts the reference price.
++    let firm_buy = buy[HALF as usize..].iter().sum::<i128>() - c.matched;
++    let firm_sell = sell[..=HALF as usize].iter().sum::<i128>() - c.matched;
++    // Makers fill what is left. Where the price left the reference they may take the whole
++    // other side, but only to bring it back: a match at the reference is final at the cutoff.
++    // A side with firm unfilled size stays closed to late orders, unless the other side's
++    // unfilled size is more than ten times larger.
++    let open = |away: bool, own_firm: i128, left: i128, all: i128| {
++        if away {
++            all
++        } else if own_firm > 0 && own_firm * 10 >= left {
++            0
++        } else {
++            left
++        }
++    };
+     Imbalance {
+         price: price_at(book.reference, book.tick_bps, c.tick),
+         matched: c.matched,
+-        buy_left: c.buys - c.matched,
+-        sell_left: c.sells - c.matched,
+-        // Up to the whole other side, filled or not, so no order can shut makers out.
+-        max_maker_buy: if firm_buy > firm_sell { 0 } else { c.sells },
+-        max_maker_sell: if firm_sell > firm_buy { 0 } else { c.buys },
++        buy_left,
++        sell_left,
++        max_maker_buy: open(c.tick < HALF, firm_buy, sell_left, c.sells),
++        max_maker_sell: open(c.tick > HALF, firm_sell, buy_left, c.buys),
+     }
+ }
