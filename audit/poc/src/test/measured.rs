@@ -1,5 +1,5 @@
-//! What an attacker with more capital can still do after the patches in audit/fixes.
-//! These record the outcome. They are green with and without the patches.
+//! What an attacker with more capital can still do at commit e279984. These record the
+//! outcome, so green means the residual is still there.
 use super::*;
 
 /// A self-trade of 2% of the size still sets the price, and the coins come back.
@@ -44,8 +44,31 @@ fn measured_a_match_off_the_reference_is_not_final() {
     w.sell(&treasurer, 100_000 * U, p(-20));
     let b = w.buy(&buyer, 100_000 * U, p(-20));
     w.at(0, ORDER);
-    if w.refusal(&treasurer, Side::Buy, 100_000 * U, START).is_none() {
+    w.buy(&treasurer, 100_000 * U, START);
+    w.at(0, ORDER + IMBALANCE);
+    assert_eq!(w.claim(b).filled, 0);
+}
+
+/// A lone maker shows -5 bp, then self-trades 2% one tick above the treasurer's limit after the
+/// cutoff. A far bid in ORDER opened the sell side for it. Every self-traded coin comes back.
+#[test]
+fn measured_a_two_percent_self_trade_after_the_cutoff_lowers_the_price() {
+    let price = |wash: bool| {
+        let w = World::new();
+        let (treasurer, maker) = (w.trader(), w.trader());
+        w.sell(&treasurer, 100_000 * U, p(-20));
+        w.buy(&maker, 2_000 * U, p(-50));
+        w.at(0, ORDER);
+        w.buy(&maker, 100_000 * U, p(-5));
+        if wash {
+            let sold = w.try_order(&maker, Side::Sell, 2_000 * U, p(-19));
+            w.buy(&maker, 2_000 * U, p(-19));
+            std::println!("late sell: {sold:?}");
+        }
         w.at(0, ORDER + IMBALANCE);
-        assert_eq!(w.claim(b).filled, 0);
-    }
+        w.c().clear(&0).price
+    };
+    let (fair, washed) = (price(false), price(true));
+    std::println!("price {fair}, after the self-trade {washed}");
+    assert_eq!((fair, washed), (p(-5), p(-19)));
 }

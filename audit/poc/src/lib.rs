@@ -610,12 +610,11 @@ struct Cross {
     sells: i128,
 }
 
-/// The most matched size, then the smallest leftover, then nearest the
-/// reference, then lower. Volumes and leftovers within 1 / VOLUME_BAND of the
-/// largest volume count as equal, so a tiny trade with oneself cannot pick the price.
-/// Without `by_leftover`, for rounds with maker orders, leftovers are ignored:
-/// size that does not trade must not move the price after the ORDER phase.
-fn cross(buy: &[i128; TICKS], sell: &[i128; TICKS], by_leftover: bool) -> Cross {
+/// The most matched size, then nearest the reference, then lower. Volumes within
+/// 1 / VOLUME_BAND of the largest count as equal, so a tiny trade with oneself cannot
+/// pick the price. Leftovers do not count: size that does not trade costs nothing to
+/// show, so it must not move the price.
+fn cross(buy: &[i128; TICKS], sell: &[i128; TICKS]) -> Cross {
     let mut demand = [0i128; TICKS];
     let mut buys = 0;
     for tick in (0..TICKS).rev() {
@@ -623,39 +622,26 @@ fn cross(buy: &[i128; TICKS], sell: &[i128; TICKS], by_leftover: bool) -> Cross 
         demand[tick] = buys;
     }
     let mut sells = 0;
-    let mut at = [(0i128, 0i128); TICKS];
+    let mut matched = [0i128; TICKS];
     for tick in 0..TICKS {
         sells += sell[tick];
-        let left = if by_leftover {
-            (demand[tick] - sells).abs()
-        } else {
-            0
-        };
-        at[tick] = (demand[tick].min(sells), left);
+        matched[tick] = demand[tick].min(sells);
     }
-    let most = at.iter().map(|x| x.0).max().unwrap_or(0);
-    let band = most / VOLUME_BAND;
-    let near = |x: &(i128, i128)| x.0 > 0 && x.0 >= most - band;
-    let least = at
-        .iter()
-        .filter(|x| near(x))
-        .map(|x| x.1)
-        .min()
-        .unwrap_or(0);
+    let most = matched.iter().copied().max().unwrap_or(0);
     let tick = (0..TICKS as u32)
-        .filter(|t| near(&at[*t as usize]) && at[*t as usize].1 <= least + band)
+        .filter(|t| most > 0 && matched[*t as usize] >= most - most / VOLUME_BAND)
         .min_by_key(|t| t.abs_diff(HALF))
         .unwrap_or(HALF);
     Cross {
         tick,
-        matched: at[tick as usize].0,
+        matched: matched[tick as usize],
         buys,
         sells,
     }
 }
 
 fn indicative(book: &Book) -> Imbalance {
-    let c = cross(&levels(&book.buy), &levels(&book.sell), true);
+    let c = cross(&levels(&book.buy), &levels(&book.sell));
     Imbalance {
         price: price_at(book.reference, book.tick_bps, c.tick),
         matched: c.matched,
@@ -670,8 +656,14 @@ fn end_of_orders(book: &Book) -> Cutoff {
     // the worst resting tick that still accepts the reference, on each side
     let buy_tick = (HALF..TICKS as u32).find(|t| buy[*t as usize] > 0);
     let sell_tick = (0..=HALF).rfind(|t| sell[*t as usize] > 0);
+    // Less than a tenth of what makers could fill protects nobody, it only keeps them out.
+    let imbalance = indicative(book);
+    let firm_buy: i128 = buy[HALF as usize..].iter().sum();
+    let firm_sell: i128 = sell[..=HALF as usize].iter().sum();
+    let buy_tick = buy_tick.filter(|_| firm_buy * 10 >= imbalance.sell_left);
+    let sell_tick = sell_tick.filter(|_| firm_sell * 10 >= imbalance.buy_left);
     Cutoff {
-        imbalance: indicative(book),
+        imbalance,
         buy_ceiling: buy_tick.map_or(2 * HALF, |t| t - 1),
         sell_floor: sell_tick.map_or(0, |t| t + 1),
     }
@@ -697,7 +689,7 @@ fn margin(
 fn outcome(book: &Book) -> RoundResult {
     let buy = levels(&book.buy);
     let sell = levels(&book.sell);
-    let c = cross(&buy, &sell, book.cutoff.is_empty());
+    let c = cross(&buy, &sell);
     let (buy_tick, buy_take, buy_total) = margin(&buy, (0..TICKS).rev(), c.matched);
     let (sell_tick, sell_take, sell_total) = margin(&sell, 0..TICKS, c.matched);
     RoundResult {
