@@ -187,4 +187,6 @@ Buys fill by limit: importer (+10) all 30,000, maker B (-5) all 40,000, maker A 
 ## Known limits
 
 - Orders are public. Others see the unfilled size before the price is set. A limit protects from a bad price, not from being seen.
-- A trader who is alone in a round can move the reference by trading at least 1,000 base with themselves, by at most the window of that round, for the price of network fees. It cannot make anyone trade past their limit; a moved reference can make honest limits fall outside the window until the window widens again.
+- A self-trade of more than 1% of the matched size can set the price, inside the traders' limits, at no cost beyond network fees. With -5 bp bid by a lone maker, a 2% self-trade after the ORDER phase moves 1.169415 to 1.167777. A second maker with enough size defeats the late form.
+- A trader who matches at least 1,000 base with themselves can move the reference by at most the window of that round, for the price of network fees. It cannot make anyone trade past their limit. A moved reference can put honest limits outside the window, and the window does not widen while the self-trades of 1,000 or more go on each round; other traders can trade it back the same way.
+- Only a match at the reference holds against late orders. A match away from it can be undone after the ORDER phase: a seller matched at -20 bp who buys from itself at the reference leaves the matched buyer unfilled.
