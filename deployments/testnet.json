@@ -58,5 +58,108 @@
       "step": "deploy the short-round auction",
       "hash": "e0326ca943cd56d4b27867eea49a1250f22a17cd862f098ecdbb61ca703e7708"
     }
-  ]
+  ],
+  "demo_run": {
+    "auction": "CAK2CGMFDCC53NHOBQZXP7MAJFXPD6U26J7V43URQZNVIAQBPMTYAMHB",
+    "run_at": "2026-12-27T21:01:00Z",
+    "clearing_price": "10659330",
+    "steps": [
+      {
+        "step": "treasurer buys 1000 TESTEUR with XLM on the DEX",
+        "hash": "0782babe17317bd62ef6640902e07cc5650f5e71384568aac2e6f37f385b88b1"
+      },
+      {
+        "step": "treasurer buys 10 USDC with XLM on the DEX",
+        "hash": "8f888ef1c5832624e8e5118890a26d6a9a8ec8270155c3d5d2671dcbdc4e1262"
+      },
+      {
+        "step": "importer buys 400 USDC with XLM on the DEX",
+        "hash": "7f8a1c647499aea95b88165a2a714da31bbe9b1bdbac0bb61e9caaf3fe79a30a"
+      },
+      {
+        "step": "holdout buys 50 TESTEUR with XLM on the DEX",
+        "hash": "17ecba065a5304e0fd6f5c57d03591238e2b07388ef7b2efbb60ac65237bfd8a"
+      },
+      {
+        "step": "maker_a buys 800 USDC with XLM on the DEX",
+        "hash": "2509f36ea6626d1d18e6ca307d97c7633753ab099a317ec2e22683555d92d457"
+      },
+      {
+        "step": "maker_b buys 500 USDC with XLM on the DEX",
+        "hash": "2bd517c04566e17fe0d28c9a81a7e781d09aca2d6e4559d233ddb37e4152b750"
+      },
+      {
+        "step": "deploy auction CAK2CGMFDCC53NHOBQZXP7MAJFXPD6U26J7V43URQZNVIAQBPMTYAMHB",
+        "hash": "d2969c9e4882fafaa044607ba3a7a5414c4090e17bf0e6cff87653ab32eaa042"
+      },
+      {
+        "step": "treasurer sells 1000, limit 10648660",
+        "hash": "20a5b85c814b18ace937d82d555b70712577d7e9764c8532ef8247123df38559"
+      },
+      {
+        "step": "importer buys 300, limit 10680670",
+        "hash": "583964c3301bd2a13d60e66ee9b47f6494a34e92dd76d5a9990811f405cb706c"
+      },
+      {
+        "step": "holdout sells 50, limit 10691340",
+        "hash": "c56dae4744a24a3125515637c56af31c379aaba75aab17e0969607be6df40a26"
+      },
+      {
+        "step": "an id used twice by one trader",
+        "refused": "Error(Contract, #12)"
+      },
+      {
+        "step": "a limit no price in the window can meet",
+        "refused": "Error(Contract, #4)"
+      },
+      {
+        "step": "clear before the imbalance phase has ended",
+        "refused": "Error(Contract, #8)"
+      },
+      {
+        "step": "a maker above the whole other side",
+        "refused": "Error(Contract, #7)"
+      },
+      {
+        "step": "maker_a buys up to 700, limit 10659330",
+        "hash": "a5f88ad9df9395a0dd33465a90138822762cf5880268fd77e15bbb9098eaa1ab"
+      },
+      {
+        "step": "maker_b buys up to 400, limit 10664665",
+        "hash": "0541f4799dac58c84993ba6e8a57ba4ff98cd042df30bced78c80f7df4a33352"
+      },
+      {
+        "step": "a late order",
+        "refused": "Error(Contract, #5)"
+      },
+      {
+        "step": "clear round 0 (anyone may call)",
+        "hash": "347c51c51f8241869753b6070313c531b6726234ebae5454b24e7b551c096b47"
+      },
+      {
+        "step": "a second clear",
+        "refused": "Error(Contract, #9)"
+      },
+      {
+        "step": "claim treasurer: filled 1000, gets 0 TESTEUR and 10659330000 USDC units",
+        "hash": "8289a0be015bb3616de22184b51f1b7a39a9a344398bbc77b65fabd0536aa5e1"
+      },
+      {
+        "step": "claim importer: filled 300, gets 3000000000 TESTEUR and 6402000 USDC units",
+        "hash": "5d6ec066ccb28afa02ade2938177b772e10922de95652be2f84f51f867e76bb5"
+      },
+      {
+        "step": "claim holdout: filled 0, gets 500000000 TESTEUR and 0 USDC units",
+        "hash": "be71822bfc36caa97798a7fbfc7b4af16736b684345f18c2c93d750fea276ad3"
+      },
+      {
+        "step": "claim maker_b: filled 400, gets 4000000000 TESTEUR and 2134000 USDC units",
+        "hash": "bdcebb946f391c8a05819ca96461915b38b641cae3f16f8791c0cfe461e40dbb"
+      },
+      {
+        "step": "claim maker_a: filled 300, gets 3000000000 TESTEUR and 4263732000 USDC units",
+        "hash": "0a499c9ac10044b4f45740a9a3dc26d0fd310d2f45c7113283c1775f9c8909de"
+      }
+    ]
+  }
 }
