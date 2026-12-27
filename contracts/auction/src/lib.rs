@@ -1,6 +1,8 @@
 //! Noon: a two phase call auction between a base and a quote token.
 //! The interface, the clearing rule and the rounding rule are in contracts/INTERFACE.md.
 #![no_std]
+// The constructor takes the seven settings the spec names.
+#![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env, Vec,
@@ -209,8 +211,6 @@ pub struct Claimed {
 #[contract]
 pub struct Auction;
 
-// The constructor takes the seven settings the spec names.
-#[allow(clippy::too_many_arguments)]
 #[contractimpl]
 impl Auction {
     pub fn __constructor(
