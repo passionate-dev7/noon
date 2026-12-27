@@ -13,8 +13,8 @@ export function Today() {
       <div className="intro">
         <h1>Once a day, every euro and dollar order meets at one price.</h1>
         <p>
-          Noon is an auction for EURC and USDC. Traders send orders first, then market makers compete to fill what is left over. Everyone
-          who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
+          Noon is an auction between a euro token and a dollar token, built for EURC and USDC. Traders send orders first, then market makers
+          compete to fill what is left over. Everyone who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
         </p>
       </div>
       <section className="panel" aria-labelledby="book-h">

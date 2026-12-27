@@ -1,34 +1,17 @@
-import { priceAt, type Imbalance, type Market, type RoundResult } from '../lib/auction.ts';
-import { levels, type Level } from '../lib/book.ts';
+import { IMBALANCE, priceAt } from '../lib/auction.ts';
+import { levels, meet, type Level } from '../lib/book.ts';
 import { money, price } from '../lib/format.ts';
 import type { Live } from '../lib/live.ts';
-
-function Meet({ market, imbalance, result }: { market: Market; imbalance: Imbalance; result: RoundResult | null }) {
-  const final = result && result.matched > 0n;
-  const matched = final ? result.matched : imbalance.matched;
-  return (
-    <tr className="meet">
-      <th colSpan={3} scope="row">
-        {matched > 0n ? (
-          <>
-            <strong>{price(final ? result.price : imbalance.price)}</strong> {final ? 'clearing price' : 'price if it closed now'},{' '}
-            {money(matched)} euros trade
-          </>
-        ) : (
-          <>
-            <strong>{price(market.reference)}</strong> reference price, nothing matches yet
-          </>
-        )}
-      </th>
-    </tr>
-  );
-}
 
 export function Book({ live }: { live: Live }) {
   const { market, imbalance, result } = live;
   const rows = levels(live.orders);
   const max = rows.reduce((m, l) => (l.offered > m ? l.offered : l.wanted > m ? l.wanted : m), 1n);
-  const meetAt = result && result.matched > 0n ? result.price : imbalance.price;
+  // worked out here because the contract's imbalance view stays as it was when orders closed
+  const now = meet(rows);
+  const final = result && result.matched > 0n ? result : null;
+  const meetAt = final ? final.price : now.matched > 0n ? priceAt(market, now.tick - 50) : market.reference;
+  const matched = final ? final.matched : now.matched;
   const at = (l: Level) => priceAt(market, l.tick - 50);
   const above = rows.filter((l) => at(l) > meetAt);
   const below = rows.filter((l) => at(l) <= meetAt);
@@ -65,14 +48,27 @@ export function Book({ live }: { live: Live }) {
         </thead>
         <tbody>
           {above.map(row)}
-          <Meet market={market} imbalance={imbalance} result={result} />
+          <tr className="meet">
+            <th colSpan={3} scope="row">
+              <strong>{price(meetAt)}</strong>{' '}
+              {matched === 0n
+                ? 'reference price, nothing matches yet'
+                : `${final ? 'clearing price' : 'price if it closed now'}, ${money(matched)} euros trade`}
+            </th>
+          </tr>
           {below.map(row)}
         </tbody>
       </table>
       <p className="muted small">
         {rows.length === 0
           ? 'No orders in this round yet. '
-          : `Unfilled at that price: ${money(imbalance.sell_left)} euros offered, ${money(imbalance.buy_left)} euros wanted. `}
+          : `Unfilled at that price: ${money(now.offeredLeft)} euros offered, ${money(now.wantedLeft)} euros wanted. `}
+        {market.phase === IMBALANCE &&
+          (imbalance.sell_left > 0n
+            ? `Makers may buy up to ${money(imbalance.sell_left)} euros in one order. `
+            : imbalance.buy_left > 0n
+              ? `Makers may sell up to ${money(imbalance.buy_left)} euros in one order. `
+              : '')}
         Sizes are in euros. Prices are USDC per euro.
       </p>
     </>

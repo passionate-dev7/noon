@@ -1,6 +1,6 @@
 import { Asset, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { addr, i128, invoke, server, u32, u64, view, withTimeout, type Progress, type Signer } from './chain.ts';
-import { errorCode } from './errors.ts';
+import { UserError, errorCode } from './errors.ts';
 
 export const SCALE = 10_000_000n;
 export const BUY = 0;
@@ -76,14 +76,18 @@ export async function assets(c: Config): Promise<{ base: Asset; quote: Asset }> 
   return { base, quote };
 }
 
-export const placeOrder = (
-  signer: Signer,
-  id: string,
-  side: number,
-  amount: bigint,
-  limit: bigint,
-  progress?: Progress,
-) => invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit)], progress);
+export async function placeOrder(signer: Signer, id: string, side: number, amount: bigint, limit: bigint, progress?: Progress) {
+  try {
+    return await invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit)], progress);
+  } catch (err) {
+    // the order id is assigned on the ledger, so an order that lands first makes this one's footprint stale
+    if (err instanceof UserError && (err as { refused?: boolean }).refused)
+      throw Object.assign(new UserError('Another order landed first, so this one did not go in. Nothing moved. Send it again.', err.hash), {
+        refused: true,
+      });
+    throw err;
+  }
+}
 export const cancel = (signer: Signer, id: string, order: bigint, progress?: Progress) =>
   invoke(signer, id, 'cancel', [u64(order)], progress);
 export const clear = (signer: Signer, id: string, round: bigint, progress?: Progress) =>

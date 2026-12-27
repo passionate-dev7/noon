@@ -65,13 +65,23 @@ export async function playRound(id: string, log: Log) {
   const ids: { signer: Signer; order: bigint }[] = [];
   const send = async (signer: Signer, side: number, amount: bigint, ticks: number) => {
     const limit = a.priceAt(m, ticks);
-    const sent = await a.placeOrder(signer, id, side, amount, limit);
+    // another visitor's order can land first and fail this one, so it gets a second and third go
+    let sent;
+    for (let attempt = 1; !sent; attempt++) {
+      try {
+        sent = await a.placeOrder(signer, id, side, amount, limit);
+      } catch (err) {
+        if (attempt === 3 || !(err as { refused?: boolean }).refused) throw err;
+      }
+    }
     ids.push({ signer, order: sent.value as bigint });
     log({ text: `${signer.name} ${side === a.SELL ? 'sells' : 'buys'} ${money(amount)} euros, limit ${price(limit)}.`, hash: sent.hash });
   };
 
   log({ text: `Round ${round} is open. Traders send orders.` });
-  await Promise.all([send(treasurer, a.SELL, 10n * UNIT, -20), send(importer, a.BUY, 3n * UNIT, 10)]);
+  // one after another: two orders prepared at the same moment cannot both land
+  await send(treasurer, a.SELL, 10n * UNIT, -20);
+  await send(importer, a.BUY, 3n * UNIT, 10);
 
   await until(Number(m.order_ends_at) + 3);
   const imb = await a.imbalance(id, round);
@@ -80,13 +90,20 @@ export async function playRound(id: string, log: Log) {
   if (left < UNIT) throw new UserError('Other visitors balanced this round, so makers have nothing to fill. Run it again.');
   log({ text: `Makers see ${money(left)} euros unfilled and compete for it.` });
   const sign = side === a.BUY ? -1 : 1;
-  await Promise.all([
-    send(makerA, side, min(left, 7n * UNIT), 10 * sign),
-    send(makerB, side, min(left, 4n * UNIT), 5 * sign),
-  ]);
+  await send(makerA, side, min(left, 7n * UNIT), 10 * sign);
+  await send(makerB, side, min(left, 4n * UNIT), 5 * sign);
 
   log({ text: 'Waiting for the maker phase to close.' });
   await until(Number(m.imbalance_ends_at) + 6);
+  // only meaningful before the next round opens; short rounds leave a few seconds for it
+  const after = await a.market(id);
+  if (after.round === round && after.phase === a.CLEAR)
+    await refused(
+      'an order after the cutoff',
+      () => a.simulateOrder(id, treasurer.address, a.SELL, UNIT, a.priceAt(m, 0)),
+      5,
+      log,
+    );
   try {
     const sent = await a.clear(treasurer, id, round);
     log({ text: `Round ${round} cleared.`, hash: sent.hash });
@@ -99,12 +116,6 @@ export async function playRound(id: string, log: Log) {
   log({ text: `One price for everyone: ${price(result.price)} USDC per euro, ${money(result.matched)} euros traded.` });
 
   await refused('clearing the same round twice', () => a.simulateClear(id, round), 9, log);
-  await refused(
-    'an order after the cutoff',
-    () => a.simulateOrder(id, treasurer.address, a.SELL, UNIT, a.priceAt(m, 0)),
-    5,
-    log,
-  );
 
   for (const { signer, order } of ids) {
     const sent = await a.claim(signer, id, order);

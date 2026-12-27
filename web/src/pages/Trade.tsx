@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Asset } from '@stellar/stellar-sdk';
+import { Asset, Keypair } from '@stellar/stellar-sdk';
 import { Book } from '../components/Book.tsx';
 import { Clock, useNow } from '../components/Clock.tsx';
 import { ContractLink, TxLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import * as a from '../lib/auction.ts';
-import { balance, buyWithXlm, friendbot, trust, type Sent, type Signer } from '../lib/chain.ts';
+import { balance, buyWithXlm, friendbot, keypairSigner, trust, type Sent, type Signer } from '../lib/chain.ts';
 import { UNIT, fromDecimal } from '../lib/depth.ts';
 import { UserError, explain } from '../lib/errors.ts';
 import { money, price } from '../lib/format.ts';
@@ -20,6 +20,14 @@ type Past = { round: bigint; result: a.RoundResult };
 type Note = { text: string; hash?: string; bad?: boolean };
 type Wallet = { base: bigint | null; quote: bigint | null };
 
+// a testnet-only key that lasts as long as the tab, so a reload does not lose the orders
+const KEY = 'noon-throwaway';
+const throwaway = () => {
+  const secret = sessionStorage.getItem(KEY) ?? Keypair.random().secret();
+  sessionStorage.setItem(KEY, secret);
+  return keypairSigner(secret, 'Throwaway account');
+};
+
 const parse = (s: string) => {
   try {
     return fromDecimal(s);
@@ -32,7 +40,7 @@ export function Trade() {
   const [which, setWhich] = useState<'daily' | 'short'>('daily');
   const id = DEPLOYMENT?.[which];
   const { live, error, refresh } = useLive(id);
-  const [signer, setSigner] = useState<Signer | null>(null);
+  const [signer, setSigner] = useState<Signer | null>(() => (sessionStorage.getItem(KEY) ? throwaway() : null));
   const [assets, setAssets] = useState<{ base: Asset; quote: Asset } | null>(null);
   const [held, setHeld] = useState<Wallet | null>(null);
   const [mine, setMine] = useState<Mine[] | null>(null);
@@ -84,9 +92,11 @@ export function Trade() {
     setNote(null);
     try {
       const sent = await fn();
-      if (sent) setNote({ text: `${label}: done.`, hash: sent.hash });
-      await load();
       refresh();
+      await load();
+      if (sent) setNote({ text: `${label}: done.`, hash: sent.hash });
+      // RPC reads can trail the ledger by a few seconds, so read once more
+      if (sent) setTimeout(() => void load().catch(() => {}), 6000);
     } catch (err) {
       setNote({ text: err instanceof UserError ? err.message : explain(err), hash: (err as UserError).hash, bad: true });
     } finally {
@@ -163,9 +173,14 @@ export function Trade() {
           <section className="panel" aria-labelledby="order-h">
             <h2 id="order-h">Your order</h2>
             {!signer ? (
-              <button type="button" className="btn primary" disabled={!!busy} onClick={connect}>
-                Connect wallet
-              </button>
+              <div className="actions">
+                <button type="button" className="btn primary" disabled={!!busy} onClick={connect}>
+                  Connect wallet
+                </button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => setSigner(throwaway())}>
+                  Use a throwaway account
+                </button>
+              </div>
             ) : (
               <>
                 <p className="small">
@@ -177,7 +192,13 @@ export function Trade() {
                   <button
                     type="button"
                     className="link"
-                    onClick={() => void disconnectWallet().then(() => (setSigner(null), setMine(null), setHeld(null)))}
+                    onClick={() => {
+                      if (sessionStorage.getItem(KEY)) sessionStorage.removeItem(KEY);
+                      else void disconnectWallet();
+                      setSigner(null);
+                      setMine(null);
+                      setHeld(null);
+                    }}
                   >
                     Disconnect
                   </button>
