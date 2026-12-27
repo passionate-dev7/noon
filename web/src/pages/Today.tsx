@@ -1,0 +1,46 @@
+import { Book } from '../components/Book.tsx';
+import { Clock } from '../components/Clock.tsx';
+import { Depth } from '../components/Depth.tsx';
+import { ContractLink } from '../components/TxLink.tsx';
+import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
+import { price } from '../lib/format.ts';
+import { useLive } from '../lib/live.ts';
+
+export function Today() {
+  const { live, error } = useLive(DEPLOYMENT?.daily);
+  return (
+    <>
+      <div className="intro">
+        <h1>Once a day, every euro and dollar order meets at one price.</h1>
+        <p>
+          Noon is an auction for EURC and USDC. Traders send orders first, then market makers compete to fill what is left over. Everyone
+          who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
+        </p>
+      </div>
+      <section className="panel" aria-labelledby="book-h">
+        <h2 id="book-h">The daily auction</h2>
+        {!DEPLOYMENT ? (
+          <p className="bad">{LOAD_ERROR}</p>
+        ) : !live ? (
+          <p className="muted">{error || 'Reading the auction from testnet.'}</p>
+        ) : (
+          <>
+            {error && <p className="bad">{error}</p>}
+            <Clock market={live.market} periodSecs={live.config.period_secs} />
+            <Book live={live} />
+            <p className="small">
+              Last auction price:{' '}
+              <strong>
+                {live.market.last_trade_round == null
+                  ? 'no trade yet'
+                  : `${price(live.market.last_price)} in round ${live.market.last_trade_round}`}
+              </strong>
+              . The testnet euro is TESTEUR, our own test asset. <ContractLink id={DEPLOYMENT.daily}>Contract</ContractLink>
+            </p>
+          </>
+        )}
+      </section>
+      <Depth />
+    </>
+  );
+}

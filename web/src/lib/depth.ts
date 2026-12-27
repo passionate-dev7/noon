@@ -44,9 +44,14 @@ export type Raw = { request: string; body?: unknown; response: unknown };
 
 async function json(url: string, init: RequestInit, raw: Raw[], body?: unknown): Promise<any> {
   const venue = url.startsWith(HORIZON) ? 'Horizon' : 'Aquarius';
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) }).catch(() => {
-    throw new Error(`${venue} did not answer.`);
-  });
+  let res: Response | undefined;
+  // a venue that limits bursts fails the request outright, so wait and ask again
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) }).catch(() => undefined);
+    if (res?.ok || attempt === 3) break;
+    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+  }
+  if (!res) throw new Error(`${venue} did not answer. It limits bursts of requests, so wait a minute.`);
   if (!res.ok) throw new Error(`${venue} answered ${res.status}.`);
   const data = await res.json();
   raw.push({ request: `${init.method ?? 'GET'} ${url}`, body, response: data });
@@ -98,11 +103,16 @@ export async function readDepth(size: bigint): Promise<Reading> {
   const raw: Raw[] = [];
   const fromLedger = await latestLedger(raw);
   const parts = Array.from({ length: STEPS }, (_, i) => (size * BigInt(i + 1)) / BigInt(STEPS));
-  const [probePath, probeAqua, path, aqua] = await Promise.all([
+  // Aquarius is asked one size at a time: it refuses browser bursts
+  const aquaInTurn = async () => {
+    const out: (bigint | null)[] = [];
+    for (const amount of [PROBE, ...parts]) out.push(await quoteAqua(amount, raw));
+    return out;
+  };
+  const [[probeAqua, ...aqua], probePath, path] = await Promise.all([
+    aquaInTurn(),
     quotePath(PROBE, raw),
-    quoteAqua(PROBE, raw),
     Promise.all(parts.map((p) => quotePath(p, raw))),
-    Promise.all(parts.map((p) => quoteAqua(p, raw))),
   ]);
   const toLedger = await latestLedger(raw);
   const probeOut = [probePath, probeAqua].reduce<bigint>((a, b) => (b !== null && b > a ? b : a), 0n);
