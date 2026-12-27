@@ -161,5 +161,44 @@
         "hash": "0a499c9ac10044b4f45740a9a3dc26d0fd310d2f45c7113283c1775f9c8909de"
       }
     ]
+  },
+  "short_run": {
+    "auction": "CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW",
+    "run_at": "2026-12-27T21:04:59Z",
+    "clearing_price": "10670000",
+    "steps": [
+      {
+        "step": "short auction: sell 300, limit 10670000",
+        "hash": "ab822c69400af3fa9f5383e40d4eaf6aaa8ae5465bb316a32b4a4f43591e5b73"
+      },
+      {
+        "step": "short auction: sell 400, limit 10670000",
+        "hash": "7a66926a112291340ab7bc38ee713632a0b4e1619aaff64e0f6ec28b752141b5"
+      },
+      {
+        "step": "short auction: sell 300, limit 10670000",
+        "hash": "4f1029a6c61e5f4cc531d7733cc70fc54920bb40af44f82ee5878131bcc491bc"
+      },
+      {
+        "step": "short auction: buy 1000, limit 10670000",
+        "hash": "a01a9596f6abfa84f8c67839b8a8b061902173190bd2d4239303d3c56e2bbf37"
+      },
+      {
+        "step": "short auction: claim for maker_a",
+        "hash": "eb509f7b0834175e3221147caadb2793cab1d8d38169dfaaa5bbe2cd35542c0b"
+      },
+      {
+        "step": "short auction: claim for maker_b",
+        "hash": "3e18c1a5a93488cf92209ac9c04817236be4dd2f5efb72950ea231fc010335df"
+      },
+      {
+        "step": "short auction: claim for importer",
+        "hash": "8b63758b551e4a41697f754f78be83dfe57355352e5057cc639a619034b899ca"
+      },
+      {
+        "step": "short auction: claim for treasurer",
+        "hash": "32bcf0764b1ee389553a689c2d0797d18a0005d6559e0e3a299f52b21f85da6b"
+      }
+    ]
   }
 }
