@@ -46,7 +46,7 @@ mutate "M4 a seller is paid on the rounded down share" \
   'quote: low * result.price / SCALE,' \
   'quote: high * result.price / SCALE,'
 mutate "M5 an order is claimed once" \
-  'env.storage().persistent().remove(&Key::Order(id));
+  'env.storage().persistent().remove(&Key::Order(who, id));
         env.storage()
             .instance()
             .extend_ttl(TTL_THRESHOLD, TTL_EXTEND);
@@ -69,11 +69,9 @@ mutate "M10 a round is cleared once" \
             return Err(Error::AlreadyCleared);
         }' \
   ''
-mutate "M11 makers only fill what is unfilled" \
-  'Side::Sell => cutoff.buy_left,
-                Side::Buy => cutoff.sell_left,' \
-  'Side::Sell => MAX_AMOUNT,
-                Side::Buy => MAX_AMOUNT,'
+mutate "M11 a maker order is at most the other side" \
+  'if amount > other {' \
+  'if amount > MAX_AMOUNT {'
 mutate "M12 a limit is never snapped to a worse price" \
   'Side::Buy => ticks.rfind(|t| price_at(reference, tick_bps, *t) <= limit),' \
   'Side::Buy => ticks.find(|t| price_at(reference, tick_bps, *t) >= limit),'
@@ -85,6 +83,24 @@ mutate "M14 the previous round is cleared before a new one is priced" \
   'let _ = previous;'
 mutate "M15 a trade resets the tick" \
   'state.dry_from = round + 1;' \
+  ''
+mutate "M16 a maker buy ranks behind resting buyers" \
+  'Side::Buy => tick.min(cutoff.buy_ceiling),' \
+  'Side::Buy => tick,'
+mutate "M17 a maker sell ranks behind resting sellers" \
+  'Side::Sell => tick.max(cutoff.sell_floor),' \
+  'Side::Sell => tick,'
+mutate "M18 near equal volumes count as equal" \
+  'most - most / VOLUME_BAND' \
+  'most'
+mutate "M19 a dust trade does not move the reference" \
+  'if result.matched >= MIN_REFERENCE_VOLUME {' \
+  'if result.matched > 0 {'
+mutate "M20 an open order cannot be written over" \
+  'return Err(Error::DuplicateOrder);' \
+  ''
+mutate "M21 a tiny resting order does not shut makers out" \
+  'let sell_tick = sell_tick.filter(|_| firm_sell * 10 >= imbalance.buy_left);' \
   ''
 
 cp "$work/orig" "$src"
