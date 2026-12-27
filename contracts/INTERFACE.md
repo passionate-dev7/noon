@@ -1,15 +1,18 @@
 # Noon contract interface
 
-Source of truth for the web and script lanes. Soroban, soroban-sdk 30.0.0. Amounts are i128 in 7-decimal units (10_000_000 = 1 coin). Times are unix seconds (u64). Order ids start at 1.
+Source of truth for the web and script lanes. Soroban, soroban-sdk 30.0.0. Amounts are i128 in 7-decimal units (10_000_000 = 1 coin). Times are unix seconds (u64). An order is named by its owner and an `id: u64` the owner picks.
 
 A **price** is quote units per one base coin, scaled by `SCALE = 10_000_000`. 11_700_000 means 1.17 USDC per euro. **base** is the euro, **quote** is USDC.
 
 ## Differences from SPEC.md
 
-1. `order` takes an absolute `limit_price`, not `limit_tick`. A tick is relative to the round's reference price, and the reference changes between rounds. A signed `limit_tick` that lands one round late would mean a different price, so a trader could trade beyond the limit they saw. The contract snaps the price to the tick grid in the trader's favour (a sell never below the limit, a buy never above it).
-2. The IMBALANCE phase rule works on the **unfilled size per side**, not on one net leftover. A sell is accepted while buys are unfilled (`buy_left > 0`), up to `buy_left`; a buy while sells are unfilled. With one net figure taken at the indicative price, a minimum size buy and sell pair placed far from the reference makes the leftover read 0 while a large order stays unfilled, and every maker is shut out. When only one side has orders, this is the SPEC rule.
-3. The cap "up to the leftover" applies **per maker order**, not to the sum. With a summed cap, the first maker can post the whole size at a price that never fills and nobody else can quote. With a per order cap, makers compete on price.
-4. The base asset on testnet is our own test euro `TESTEUR`, not Circle's EURC (the Circle faucet transfer did not arrive). The contract takes any token pair.
+1. `order` takes an absolute `limit_price`, not `limit_tick`. A tick is relative to the round's reference, which changes between rounds, so a signed tick landing one round late would mean a different price. The contract snaps the price to the tick grid in the trader's favour.
+2. The caller picks the order id, stored under (owner, id). With a shared counter, two orders simulated at the same time named the same storage key and the second failed outside its footprint.
+3. IMBALANCE orders are maker orders on either side, each at most the whole ORDER phase size of the other side. A cap of the net leftover let a last second order, or a small pair placed far from the price, shut every maker out.
+4. A maker order ranks behind resting orders that accept the reference, so it cannot take their fill. This holds for a side whose resting orders are at least a tenth of the unfilled size on the other side; below that, one coin could keep every maker away from a large order.
+5. Price ties go to the price nearest the reference, not the smallest leftover. A leftover order that never trades is refunded, so it could move the price at no cost. Volumes within 1% of the largest count as equal, so a small trade with oneself cannot pick the price.
+6. Only a round that matches at least 1,000 base moves the reference, sets `last_price` and resets the tick size, so a dust trade cannot walk the price or keep the window narrow.
+7. The base asset on testnet is our own test euro `TESTEUR`, not Circle's EURC. The contract takes any token pair.
 
 ## Rounds and phases
 
@@ -26,8 +29,8 @@ round = (now - genesis) / period_secs          genesis = deploy time
 ## Price grid
 
 - A round's window is 101 ticks around its reference: `price(k) = reference + reference * k * tick_bps / 10_000`, k from -50 to 50 (integer division toward zero).
-- `reference` is the last clearing price (`start_price` before the first trade).
-- `tick_bps` is the constructor value, doubled for every 3 rounds in a row without a trade (empty rounds count), at most 16 times the constructor value. A trade resets it. Both are fixed for a round by its first order.
+- `reference` is the clearing price of the last round that matched at least 1,000 base (`start_price` before that), never below 10_000.
+- `tick_bps` is the constructor value, doubled for every 3 rounds in a row without a match of at least 1,000 base (empty rounds count), at most 16 times the constructor value. Both are fixed for a round by its first order.
 
 ## Constructor
 
@@ -41,15 +44,15 @@ fn __constructor(base: Address, quote: Address, period_secs: u64, order_secs: u6
 ## Functions
 
 ```rust
-fn order(who: Address, side: Side, amount: i128, limit_price: i128) -> u64   // signed by who
-fn cancel(id: u64)                                                          // signed by the owner, ORDER phase of its round
+fn order(who: Address, side: Side, amount: i128, limit_price: i128, id: u64) -> u64   // signed by who; returns id
+fn cancel(who: Address, id: u64)                                            // signed by who, ORDER phase of its round
 fn clear(round: u64) -> RoundResult                                         // anyone
-fn claim(id: u64) -> Payout                                                 // anyone; pays the order's owner only
+fn claim(who: Address, id: u64) -> Payout                                   // anyone; pays who only
 // views
 fn config() -> Config
 fn market() -> Market
 fn imbalance(round: u64) -> Imbalance
-fn get_order(id: u64) -> Order
+fn get_order(who: Address, id: u64) -> Order
 fn result(round: u64) -> RoundResult
 ```
 
@@ -62,7 +65,9 @@ fn result(round: u64) -> RoundResult
 
 A sell limit above the window top, or a buy limit below the window bottom, is refused (`LimitOutsideWindow`). A limit beyond the other end of the window is accepted and snaps to that end.
 
-**In the IMBALANCE phase** `order` is for makers: a Sell needs `buy_left > 0` and `amount <= buy_left`; a Buy needs `sell_left > 0` and `amount <= sell_left`. The figures are frozen at the end of the ORDER phase. No `cancel`. In the CLEAR phase `order` is refused.
+`id` is any u64 not already in use by `who` on this contract (`DuplicateOrder`). It is free again after `cancel` or `claim`. A random u64 or a timestamp in milliseconds works. A transaction prepared in one round and included in the next fails without moving funds; prepare it again.
+
+**In the IMBALANCE phase** `order` is for makers. A Sell is accepted if the ORDER phase had buys, up to their total size per order; a Buy likewise against the sells. A maker's tick is held behind the resting orders (see the clearing rule), so `get_order` may show a `tick` worse than `limit_price`. No `cancel`. In the CLEAR phase `order` is refused.
 
 ## Types
 
@@ -81,6 +86,7 @@ struct Market {              // the round running now
 
 struct Imbalance { price: i128, matched: i128, buy_left: i128, sell_left: i128 }
 // price: indicative (the reference when matched == 0). *_left: size on that side not matched at it.
+// Frozen at the end of the ORDER phase once the first maker order arrives.
 
 struct Order { round: u64, owner: Address, side: Side, amount: i128, limit_price: i128,
                tick: u32 /* 0..=100, k + 50 */, locked: i128 }
@@ -96,7 +102,7 @@ struct Payout { filled: i128, base: i128, quote: i128 }
 // filled: base bought or sold. base, quote: what claim transfers to the owner (fill plus refund).
 ```
 
-`imbalance(round)` returns zeros with `price = reference of the current window` for a round with no orders. `claim` removes the order: `get_order` then fails with `NoOrder`, so keep the ids you care about. Simulate `claim` to preview a payout.
+`imbalance(round)` returns zeros with `price = reference of the current window` for a round with no orders. `claim` removes the order: `get_order` then fails with `NoOrder`, so keep the ids you care about (or read the events). Simulate `claim` to preview a payout.
 
 ## Errors
 
@@ -107,12 +113,13 @@ struct Payout { filled: i128, base: i128, quote: i128 }
 | 3 | BadLimit | limit_price out of range |
 | 4 | LimitOutsideWindow | limit cannot be met by any price in this round's window |
 | 5 | WrongPhase | order in CLEAR, cancel outside the ORDER phase of its round |
-| 6 | NoImbalance | IMBALANCE order on a side with nothing to fill |
-| 7 | AboveImbalance | IMBALANCE order larger than the unfilled size |
+| 6 | NoImbalance | IMBALANCE order when the other side had no ORDER phase orders |
+| 7 | AboveImbalance | IMBALANCE order larger than the other side's ORDER phase size |
 | 8 | TooEarly | clear or claim before the IMBALANCE phase ended |
 | 9 | AlreadyCleared | second clear |
 | 10 | NoOrders | clear or result of a round without orders, or result before clearing |
 | 11 | NoOrder | unknown, cancelled or already claimed id |
+| 12 | DuplicateOrder | `who` already has an order with this id |
 
 Token errors (missing trustline, low balance) surface from the token contract. A claim that fails for a missing trustline can be retried after adding it.
 
@@ -130,11 +137,13 @@ Topics are the event name in snake case, then the `#[topic]` fields. Data is a m
 ## Clearing rule
 
 1. For every tick p in the window: `D(p)` = buy size with limit tick at or above p, `S(p)` = sell size with limit tick at or below p, `matched(p) = min(D, S)`.
-2. Price = the tick with the most matched; then the smallest `|D - S|`; then the tick nearest the reference; then the lower tick.
+2. Price = the tick nearest the reference among those matching at least 99% of the largest `matched`.
 3. Everyone trades at that price. On each side, better limits fill first: buys from the highest limit down, sells from the lowest limit up. At the marginal tick of a side all orders get the same share `take / total`.
 4. Rounding, for a marginal order: `lo = floor(amount * take / total)`, `hi = ceil(amount * take / total)`. A buyer receives `lo` base and pays `ceil(hi * price / SCALE)`. A seller gives `hi` base and receives `floor(lo * price / SCALE)`. So the contract never owes more than it holds. The difference is a few of the smallest units per marginal order and stays in the contract (nobody can withdraw it).
 
 Cost of `clear` depends on the 101 ticks, not on the number of orders.
+
+**Maker rank.** At the end of the ORDER phase, take the resting buys that accept the reference. If their total is at least a tenth of `sell_left`, maker buys count at most one tick below the lowest of them. The sell side is the mirror image with `buy_left`: maker sells count at least one tick above the highest resting sell that accepts the reference.
 
 ## Worked example
 
@@ -147,9 +156,9 @@ Reference 11_700_000 (1.17), `tick_bps = 1`, one tick is 1_170 price units.
 | Treasurer | Sell | 100,000 | 11_676_600 (-20 bp) | -20 | 100,000 euro |
 | Importer | Buy | 30,000 | 11_711_700 (+10 bp) | +10 | 35,135.10 USDC |
 
-Indicative: matched 30,000 at every tick from -20 to +10, so the nearest to the reference wins: price 11_700_000, `buy_left 0`, `sell_left 70,000`.
+Indicative: matched 30,000 at every tick from -20 to +10, so the nearest to the reference wins: price 11_700_000, `buy_left 0`, `sell_left 70,000`. Maker buys count at tick +9 at most.
 
-**IMBALANCE phase** (only buys are accepted, each at most 70,000)
+**IMBALANCE phase** (maker buys are accepted up to 100,000 each, the size of the sells)
 
 | Who | Side | Amount | limit_price | tick k |
 |---|---|---|---|---|
@@ -158,13 +167,13 @@ Indicative: matched 30,000 at every tick from -20 to +10, so the nearest to the 
 
 **CLEAR**
 
-| Ticks | D | S | matched | \|D - S\| |
-|---|---|---|---|---|
-| -20 to -10 | 140,000 | 100,000 | **100,000** | 40,000 |
-| -9 to -5 | 70,000 | 100,000 | 70,000 | 30,000 |
-| -4 to +10 | 30,000 | 100,000 | 30,000 | 70,000 |
+| Ticks | D | S | matched |
+|---|---|---|---|
+| -20 to -10 | 140,000 | 100,000 | **100,000** |
+| -9 to -5 | 70,000 | 100,000 | 70,000 |
+| -4 to +10 | 30,000 | 100,000 | 30,000 |
 
-Most matched is at -20 to -10; all have the same leftover; nearest the reference is k = -10: **price 11_688_300 (1.16883)**.
+Most matched is at -20 to -10; nearest the reference is k = -10: **price 11_688_300 (1.16883)**.
 
 Buys fill by limit: importer (+10) all 30,000, maker B (-5) all 40,000, maker A (-10, marginal) 30,000 of 70,000 (`take 30,000 / total 70,000`).
 
@@ -178,4 +187,4 @@ Buys fill by limit: importer (+10) all 30,000, maker B (-5) all 40,000, maker A 
 ## Known limits
 
 - Orders are public. Others see the unfilled size before the price is set. A limit protects from a bad price, not from being seen.
-- A trader who is alone in a round can move the reference by trading with themselves, by at most the window of that round, for the price of network fees. It cannot make anyone trade past their limit; a moved reference can make honest limits fall outside the window until the window widens again.
+- A trader who is alone in a round can move the reference by trading at least 1,000 base with themselves, by at most the window of that round, for the price of network fees. It cannot make anyone trade past their limit; a moved reference can make honest limits fall outside the window until the window widens again.
