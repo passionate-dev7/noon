@@ -2,10 +2,11 @@
 # Noon on Stellar testnet, end to end, from fresh friendbot accounts.
 #
 #   scripts/demo.sh          build, deploy your own auction, run one full round, print every hash
+#   scripts/demo.sh size     sell 100,000 TESTEUR at the live mainnet rate, record it as size_run
 #   scripts/demo.sh deploy   issue TESTEUR, deploy the daily and short-round auctions,
 #                            run one round and write deployments/testnet.json
 #
-# Needs stellar CLI 30, jq, curl and timeout. No key of ours is needed for the first form.
+# Needs stellar CLI 30, jq, curl and timeout; size also Node 22 and `npm ci` in web/. No key of ours is needed for the first form.
 # Keys are written only under .stellar/ (gitignored). Testnet only; mainnet is only read.
 #
 # TESTEUR is our own test euro, not Circle's EURC. USDC is Circle's testnet USDC.
@@ -25,7 +26,7 @@ SHORT="180 100 60"
 OWN="3600 75 75"
 
 MODE=${1:-play}
-case $MODE in play | deploy) ;; *) echo "usage: $0 [deploy]" >&2; exit 2 ;; esac
+case $MODE in play | size | deploy) ;; *) echo "usage: $0 [size|deploy]" >&2; exit 2 ;; esac
 [ "$MODE" = deploy ] || [ -f "$OUT" ] || { echo "$OUT is missing" >&2; exit 1; }
 
 CFG="$PWD/.stellar/$MODE-$(date +%s)"
@@ -83,8 +84,13 @@ deploy_auction() { # base sac, quote sac, "period order imbalance", start price 
     --imbalance_secs "$imbalance" --start_price "$4" --tick_bps 1 2>"$LOG") || die "deploy auction"
   HASH=$(last_hash)
 }
-trader() { # name, whole TESTEUR to buy, whole USDC to buy
+trader() { # name, whole TESTEUR to buy, whole USDC to buy, spare accounts to merge in for XLM
   account "$1"
+  local i
+  for ((i = 0; i < ${4:-0}; i++)); do
+    account "$1_$i"
+    classic "$1_$i" account-merge --account "$(addr "$1")"
+  done
   if [ "$2" -gt 0 ]; then
     classic "$1" change-trust --line "TESTEUR:$ISSUER"
     classic "$1" path-payment-strict-receive --send-asset native --send-max $(($2 * U)) \
@@ -110,7 +116,42 @@ wait_phase() { # contract, phase (1 imbalance, 2 clear)
   die "phase $2 never came"
 }
 price() { echo $((REF + REF * ($1) / 10000)); }
+claim() { # name, order id, want filled (whole), want base gained, want quote gained
+  local who base quote got_base got_quote
+  who=$(addr "$1")
+  base=$(balance "$BASE" "$who")
+  quote=$(balance "$QUOTE" "$who")
+  send deployer "$A" claim --who "$who" --id "$2"
+  step "claim $1: filled $3, gets $4 TESTEUR and $5 USDC units" "$HASH"
+  eq "$(echo "$RESULT" | jq -r .filled)" $(($3 * U)) "$1 filled"
+  got_base=$(($(balance "$BASE" "$who") - base))
+  got_quote=$(($(balance "$QUOTE" "$who") - quote))
+  eq "$got_base" "$4" "$1 TESTEUR received"
+  eq "$got_quote" "$5" "$1 USDC received"
+  jq -nc --arg n "$1" --arg w "$who" --arg f "$(($3 * U))" --arg b "$got_base" --arg q "$got_quote" --arg h "$HASH" \
+    '{name:$n, address:$w, filled:$f, testeur:$b, usdc:$q, claim_tx:$h}' >>"$CFG/fills.jsonl"
+}
+cost() { echo $(($1 * PRICE)); } # USDC units for whole TESTEUR at the one price
+refund() { echo $(($1 * $(price "$2") - $(cost "$3"))); } # amount, limit ticks, filled
 ceil() { echo $((($1 + U - 1) / U)); }
+order() { # name, side (0 buy, 1 sell), whole TESTEUR, price ticks from the reference
+  # --id is the trader's own number for the order; each places one per auction here
+  send "$1" "$A" order --who "$(addr "$1")" --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")" --id 1
+}
+run_record() { # auction, price
+  jq -n --arg id "$1" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg price "$2" --slurpfile steps "$STEPS" \
+    '{auction:$id, run_at:$at, clearing_price:$price, steps:$steps}'
+}
+EURC_ISSUER=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2
+MAIN=https://horizon.stellar.org
+RATE_URL="$MAIN/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=$EURC_ISSUER&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+# mainnet, read only: USDC for 100 EURC, rounded to 0.0001 USDC per euro
+mainnet_rate() {
+  local rate
+  rate=$(curl -sS -m 30 "$RATE_URL" | jq -r '[._embedded.records[].destination_amount | tonumber] | max | (. * 100 | round) * 1000')
+  [ "$rate" -gt 5000000 ] && [ "$rate" -lt 20000000 ] || die "implausible rate $rate"
+  echo "$rate"
+}
 
 command -v jq >/dev/null || die "jq is needed"
 echo "== build"
@@ -120,15 +161,96 @@ echo "  auction.wasm sha256 $WASM_HASH"
 account deployer
 QUOTE=$(S contract id asset --asset "USDC:$USDC_ISSUER" --network $NET 2>"$LOG")
 
+if [ "$MODE" = size ]; then
+  BASE=$(jq -r .base.sac "$OUT")
+  ISSUER=$(jq -r .base.issuer "$OUT")
+  MAKERS="maker_a maker_b maker_c"
+  # test USDC is scarce on the testnet DEX: whatever these accounts hold goes back, also after a failure
+  sell_back() {
+    local name who held
+    for name in seller $MAKERS; do
+      who=$(addr "$name") && held=$(balance "$QUOTE" "$who" 2>/dev/null) && [ "$held" -gt 0 ] || continue
+      classic "$name" path-payment-strict-send --send-asset "USDC:$USDC_ISSUER" --send-amount "$held" \
+        --destination "$who" --dest-asset native --dest-min 1
+      step "$name sells leftover USDC back for XLM" "$HASH"
+    done
+  }
+  trap sell_back EXIT
+
+  echo "== accounts: friendbot gives 10,000 XLM, so spare accounts are merged in"
+  RATE=$(mainnet_rate)
+  usdc() { echo $(($1 * RATE / U * 101 / 100)); } # a little more than the bid locks
+  trader seller 100000 0 1
+  trader maker_a 0 "$(usdc 30000)" 2
+  trader maker_b 0 "$(usdc 40000)" 3
+  trader maker_c 0 "$(usdc 45000)" 3
+
+  echo "== mainnet: what selling 100,000 EURC costs right now (read only)"
+  node scripts/depth.mjs 100000 | tee "$CFG/depth.txt"
+  DEPTH=$(sed -n "s|^raw responses: $PWD/||p" "$CFG/depth.txt")
+  [ -f "$DEPTH" ] || die "no depth report"
+  # the reference of that reading, USDC per euro with 7 decimals, is the start price
+  REF=$(jq -r '(.probeOut | tonumber) / 100 | floor' "$DEPTH")
+  [ "$REF" -gt 5000000 ] && [ "$REF" -lt 20000000 ] || die "implausible reference $REF"
+
+  echo "== auction at the mainnet reference $REF: ORDER 90s, IMBALANCE 90s"
+  deploy_auction "$BASE" "$QUOTE" "3600 90 90" "$REF"
+  A=$ID DEPLOY_TX=$HASH
+  step "deploy auction $A" "$HASH"
+  order seller 1 100000 -20
+  step "seller sells 100000, limit $(price -20)" "$HASH"
+
+  echo "== makers compete for the 100000"
+  wait_phase "$A" 1
+  order maker_a 0 30000 -5
+  step "maker_a buys up to 30000, limit $(price -5)" "$HASH"
+  order maker_b 0 40000 -10
+  step "maker_b buys up to 40000, limit $(price -10)" "$HASH"
+  order maker_c 0 45000 -15
+  step "maker_c buys up to 45000, limit $(price -15)" "$HASH"
+
+  wait_phase "$A" 2
+  send deployer "$A" clear --round 0
+  step "clear round 0 (anyone may call)" "$HASH"
+  PRICE=$(price -15)
+  eq "$(echo "$RESULT" | jq -r .price)" "$PRICE" "clearing price"
+  eq "$(echo "$RESULT" | jq -r .matched)" $((100000 * U)) "matched"
+  echo "  one price for everyone: $PRICE, 100000 matched"
+
+  echo "== claims"
+  claim seller 1 100000 0 "$(cost 100000)"
+  claim maker_a 1 30000 $((30000 * U)) "$(refund 30000 -5 30000)"
+  claim maker_b 1 40000 $((40000 * U)) "$(refund 40000 -10 40000)"
+  claim maker_c 1 30000 $((30000 * U)) "$(refund 45000 -15 30000)"
+  eq "$(balance "$BASE" "$A")" 0 "TESTEUR left in the auction"
+  eq "$(balance "$QUOTE" "$A")" 0 "USDC left in the auction"
+
+  echo "== leftover test USDC back to XLM"
+  sell_back
+  trap - EXIT
+
+  echo "== ledger numbers"
+  while read -r line; do
+    tx=$(curl -sSf -m 30 --retry 5 --retry-all-errors "$HORIZON/transactions/$(echo "$line" | jq -r .hash)") || die "horizon"
+    echo "$line" | jq -c --argjson l "$(echo "$tx" | jq .ledger)" '. + {ledger:$l}'
+  done <"$STEPS" >"$CFG/ledgers.jsonl"
+  cp "$CFG/ledgers.jsonl" "$STEPS"
+  RUN=$(run_record "$A" "$PRICE")
+  jq --argjson run "$RUN" --arg tx "$DEPLOY_TX" --arg ref "$REF" --arg file "$DEPTH" \
+    --slurpfile depth "$DEPTH" --slurpfile fills "$CFG/fills.jsonl" \
+    '.size_run = ($run + {deploy_tx:$tx, sold:"1000000000000",
+      reference:{start_price:$ref, depth_file:$file, mainnet_ledgers:[$depth[0].fromLedger, $depth[0].toLedger],
+                 read_at:$depth[0].readAt, mainnet_usdc:$depth[0].best.out, mainnet_loss:$depth[0].best.loss},
+      fills:$fills})' "$OUT" >"$CFG/out.json"
+  cp "$CFG/out.json" "$OUT"
+  echo "== PASS, recorded as size_run in $OUT"
+  exit 0
+fi
+
 if [ "$MODE" = deploy ]; then
   echo "== today's mainnet rate (read only) sets the first reference price"
-  EURC_ISSUER=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2
-  MAIN=https://horizon.stellar.org
-  RATE_URL="$MAIN/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=$EURC_ISSUER&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
   LEDGER=$(curl -sS -m 30 "$MAIN/" | jq -r .history_latest_ledger)
-  # USDC for 100 EURC, rounded to 0.0001 USDC per euro
-  START=$(curl -sS -m 30 "$RATE_URL" | jq -r '[._embedded.records[].destination_amount | tonumber] | max | (. * 100 | round) * 1000')
-  [ "$START" -gt 5000000 ] && [ "$START" -lt 20000000 ] || die "implausible rate $START"
+  START=$(mainnet_rate)
   echo "  start_price $START at ledger $LEDGER"
 
   echo "== TESTEUR, our own test euro, sold for XLM on the testnet DEX"
@@ -188,10 +310,6 @@ A=$ID
 step "deploy auction $A" "$HASH"
 REF=$START
 
-order() { # name, side (0 buy, 1 sell), whole TESTEUR, price ticks from the reference
-  # --id is the trader's own number for the order; each places one per auction here
-  send "$1" "$A" order --who "$(addr "$1")" --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")" --id 1
-}
 prepare() { # same arguments as order; writes a signed transaction, simulated against the book as it is now
   S contract invoke --id "$A" --source "$1" --network $NET --build-only -- order --who "$(addr "$1")" \
     --side "$2" --amount $(($3 * U)) --limit_price "$(price "$4")" --id 1 2>"$LOG" |
@@ -245,20 +363,7 @@ echo "  one price for everyone: $PRICE (USDC per TESTEUR, 7 decimals), 1000 matc
 refused "a second clear" 9 deployer "$A" clear --round 0
 
 echo "== claims, sent by a third party, paid to the owners"
-claim() { # name, order id, want filled (whole), want base gained, want quote gained
-  local who base quote
-  who=$(addr "$1")
-  base=$(balance "$BASE" "$who")
-  quote=$(balance "$QUOTE" "$who")
-  send deployer "$A" claim --who "$who" --id "$2"
-  step "claim $1: filled $3, gets $4 TESTEUR and $5 USDC units" "$HASH"
-  eq "$(echo "$RESULT" | jq -r .filled)" $(($3 * U)) "$1 filled"
-  eq $(($(balance "$BASE" "$who") - base)) "$4" "$1 TESTEUR received"
-  eq $(($(balance "$QUOTE" "$who") - quote)) "$5" "$1 USDC received"
-}
-cost() { ceil $(($1 * U * PRICE)); } # whole TESTEUR bought at the one price
-refund() { echo $(($(ceil $(($1 * U * $(price "$2")))) - $(cost "$3"))); } # amount, limit ticks, filled
-claim treasurer "$T" 1000 0 $((1000 * U * PRICE / U))
+claim treasurer "$T" 1000 0 "$(cost 1000)"
 claim importer "$I" 300 $((300 * U)) "$(refund 300 10 300)"
 claim holdout "$H" 0 $((50 * U)) 0
 claim maker_b "$MB" 400 $((400 * U)) "$(refund 400 -5 400)"
@@ -267,10 +372,6 @@ eq "$(balance "$BASE" "$A")" 0 "TESTEUR left in the auction"
 eq "$(balance "$QUOTE" "$A")" 0 "USDC left in the auction"
 echo "  the auction holds nothing after the claims"
 
-run_record() { # auction, price
-  jq -n --arg id "$1" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg price "$2" --slurpfile steps "$STEPS" \
-    '{auction:$id, run_at:$at, clearing_price:$price, steps:$steps}'
-}
 RUN=$(run_record "$A" "$PRICE")
 echo "$RUN" >"$CFG/run.json"
 

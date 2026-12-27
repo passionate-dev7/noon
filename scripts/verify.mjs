@@ -135,7 +135,7 @@ function clear(orders, reference) {
 
 async function operation(step) {
   const tx = await getJson(`${HORIZON}/transactions/${step.hash}`);
-  check(tx.successful === true, step.step, step.hash);
+  check(tx.successful === true && (step.ledger ?? tx.ledger) === tx.ledger, step.step, step.hash);
   const ops = await getJson(`${HORIZON}/transactions/${step.hash}/operations`);
   return { ...ops._embedded.records[0], closed: Date.parse(tx.created_at) / 1000 };
 }
@@ -163,7 +163,7 @@ async function round(name, run, config) {
       });
     } else if (fn === "claim") {
       const owner = op.asset_balance_changes?.[0]?.to;
-      claims.push({ owner, id: args[1], changes: op.asset_balance_changes ?? [] });
+      claims.push({ hash: step.hash, owner, id: args[1], changes: op.asset_balance_changes ?? [] });
     } else if (fn === "clear") cleared++;
   }
   check(orders.length > 0 && claims.length > 0, "the round has orders and claims");
@@ -197,7 +197,45 @@ async function round(name, run, config) {
       `order ${o.id} ${o.buy ? "buy " : "sell"} ${o.amount / SCALE} paid as the rule says`,
       `base ${got.base} quote ${got.quote}`,
     );
+    if (run.fills) {
+      const fill = run.fills.find((f) => f.claim_tx === claim.hash);
+      check(
+        fill?.address === o.owner &&
+          fill.filled === String(o.buy ? low : high) &&
+          fill.testeur === String(want.base) &&
+          fill.usdc === String(want.quote),
+        `recorded fill of ${fill?.name} matches`,
+        `filled ${o.buy ? low : high}`,
+      );
+    }
   }
+  if (run.fills) {
+    check(run.fills.length === claims.length && claims.length === orders.length, "every order has one claim and one recorded fill");
+    check(String(outcome.matched) === run.sold, "recorded size sold is the matched size", String(outcome.matched));
+  }
+}
+
+/** The start price and the mainnet loss of size_run, worked out again from its saved mainnet reading. */
+function reading(run, config) {
+  if (!run || !config) return check(false, "size_run is recorded");
+  console.log("\nsize_run: mainnet reading");
+  const { reference } = run;
+  const depth = JSON.parse(readFileSync(new URL(reference.depth_file, root)));
+  // probeOut is the USDC for 100 EURC, so a hundredth of it is the price of one
+  const price = String(BigInt(depth.probeOut) / 100n);
+  check(price === reference.start_price && String(config.start_price) === price, "auction started at the mainnet rate of the reading", price);
+  // loss against the rate of the 100 EURC order, in millionths
+  const lost = 1_000_000n - (BigInt(depth.best.out) * 100n * SCALE * 1_000_000n) / (BigInt(depth.probeOut) * BigInt(depth.size));
+  check(
+    reference.mainnet_usdc === depth.best.out && reference.mainnet_loss === Number(lost) / 1_000_000,
+    "recorded mainnet loss",
+    `${Number(lost) / 10_000}%`,
+  );
+  check(
+    reference.mainnet_ledgers[0] === depth.fromLedger && reference.mainnet_ledgers[1] === depth.toLedger,
+    "recorded mainnet ledgers",
+    reference.mainnet_ledgers.join(" to "),
+  );
 }
 
 async function instances() {
@@ -211,6 +249,7 @@ async function instances() {
     ["daily", record.daily.id, record.daily],
     ["short", record.short.id, record.short],
     ["demo_run", record.demo_run?.auction, null],
+    ["size_run", record.size_run?.auction, null],
   ];
   const configs = {};
   for (const [name, id, want] of list) {
@@ -243,6 +282,8 @@ async function main() {
   // the demo auction is new, so round 0 is priced around its start price
   await round("demo_run", record.demo_run, configs.demo_run);
   await round("short_run", record.short_run, configs.short);
+  await round("size_run", record.size_run, configs.size_run);
+  reading(record.size_run, configs.size_run);
   const measure = new URL("deployments/measure.json", root);
   if (existsSync(measure)) {
     console.log("\ncost of clear");
