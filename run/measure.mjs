@@ -5,84 +5,17 @@
 // memory. Takes about half an hour.
 //
 //   cd web && npm install && cd .. && node run/measure.mjs
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { createRequire } from "node:module";
+import { U, account, horizon, i128, record, sdk, send, server, sleep, trader, u } from "./net.mjs";
 import { sealHash } from "./seal.mjs";
 
-const sdk = createRequire(new URL("../web/package.json", import.meta.url))("@stellar/stellar-sdk");
-const { Address, Asset, Contract, Keypair, Operation, TransactionBuilder, nativeToScVal, scValToNative, rpc, Horizon } = sdk;
-
-const record = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url)));
-const server = new rpc.Server(record.rpc);
-const horizon = new Horizon.Server(record.horizon);
-const passphrase = record.passphrase;
-const EUR = new Asset(record.base.code, record.base.issuer);
-const USDC = new Asset(record.quote.code, record.quote.issuer);
-const U = 10_000_000n;
+const { Address, Contract, Operation } = sdk;
 const TRADERS = 20;
 const EACH = Number(process.env.EACH ?? 25); // orders per trader
 const SEALED = 5; // of those, sealed; the last one is never revealed
 const ORDER_SECS = 600;
 const REVEAL_SECS = 180;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const i128 = (n) => nativeToScVal(n, { type: "i128" });
-const u = (n, type) => nativeToScVal(n, { type });
-
-async function account() {
-  const key = Keypair.random();
-  const res = await fetch(`https://friendbot.stellar.org/?addr=${key.publicKey()}`, { signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) throw new Error(`friendbot ${res.status}`);
-  return key;
-}
-
-/** Simulate, sign, send and wait. Retries the transient answers of a public RPC. */
-async function send(key, operation) {
-  let last;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      const source = await server.getAccount(key.publicKey());
-      const built = new TransactionBuilder(source, { fee: "1000000", networkPassphrase: passphrase })
-        .addOperation(operation)
-        .setTimeout(60)
-        .build();
-      const tx = await server.prepareTransaction(built);
-      tx.sign(key);
-      const sent = await server.sendTransaction(tx);
-      if (sent.status !== "PENDING") throw new Error(`send ${sent.status}`);
-      const done = await server.pollTransaction(sent.hash, { attempts: 60 });
-      if (done.status !== "SUCCESS") throw new Error(`${sent.hash} ${done.status}`);
-      return { hash: sent.hash, value: done.returnValue && scValToNative(done.returnValue) };
-    } catch (error) {
-      last = error;
-      await sleep(3000);
-    }
-  }
-  throw last;
-}
-
-async function trader() {
-  const key = await account();
-  const source = await horizon.loadAccount(key.publicKey());
-  const buy = (asset) =>
-    Operation.pathPaymentStrictReceive({
-      sendAsset: Asset.native(),
-      sendMax: "100",
-      destination: key.publicKey(),
-      destAsset: asset,
-      destAmount: "20",
-    });
-  const tx = new TransactionBuilder(source, { fee: "10000", networkPassphrase: passphrase })
-    .addOperation(Operation.changeTrust({ asset: EUR }))
-    .addOperation(Operation.changeTrust({ asset: USDC }))
-    .addOperation(buy(EUR))
-    .addOperation(buy(USDC))
-    .setTimeout(60)
-    .build();
-  tx.sign(key);
-  await horizon.submitTransaction(tx);
-  return key;
-}
 
 async function deploy(deployer) {
   const s = record.short;

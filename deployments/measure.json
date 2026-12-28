@@ -1,0 +1,32 @@
+{
+  "wasm_hash": "be437041ece48e77ec050f766837ad0dfdb4fb1cae433c5f63f3df0f6592ce97",
+  "measured_at": "2026-12-28T11:31:19.242Z",
+  "runs": [
+    {
+      "orders": 2,
+      "sealed": 0,
+      "revealed": 0,
+      "auction": "CB7CUGSLZUMMGMP2Q7AW5KQKBN254YTFDHSDLK4A4T2DJEOMIVXGMBUO",
+      "clear_tx": "4da622d89407c2a592540646884371415c98353767e12d4dc865e1d4eaffe92b",
+      "matched": "10000000",
+      "instructions": 2162190,
+      "read_only_entries": 2,
+      "written_entries": 2,
+      "write_bytes": 1084,
+      "fee_charged_stroops": "293685"
+    },
+    {
+      "orders": 500,
+      "sealed": 100,
+      "revealed": 80,
+      "auction": "CCWCTEB2KMHYPR3KTLJR4TZLXNE3SYA4CLEDXZBJXXQQURCXNUYN356A",
+      "clear_tx": "8342fef027aae8f1ac8c0d27017a96167de2d621382863a55090b28dc5e4192b",
+      "matched": "2400000000",
+      "instructions": 2164112,
+      "read_only_entries": 2,
+      "written_entries": 2,
+      "write_bytes": 1084,
+      "fee_charged_stroops": "294251"
+    }
+  ]
+}
