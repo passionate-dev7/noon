@@ -5,11 +5,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Book } from '../components/Book.tsx';
 import { Clock } from '../components/Clock.tsx';
 import { Impact } from '../components/Impact.tsx';
+import { RECORDED, RECORDED_SIZE, stamp } from '../components/recorded.ts';
 import { Notice, Row, SectionHead, Seg, Status, Ticket, Wrap } from '../components/site.tsx';
 import { TokenPill } from '../components/Token.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import { CLEAR } from '../lib/auction.ts';
-import { UNIT, readDepth } from '../lib/depth.ts';
+import { UNIT, readDepthShared } from '../lib/depth.ts';
 import { PHASES, clock, local, phaseAt } from '../lib/day.ts';
 import { money, percent, price } from '../lib/format.ts';
 import { useLive } from '../lib/live.ts';
@@ -17,13 +18,12 @@ import { STAGES, at, replay } from '../lib/replay.ts';
 import { Link } from '../router.tsx';
 
 const SIZES = [1000, 10_000, 50_000, 100_000, 250_000];
-const RECORDED_SIZE = 100_000;
 
 type Quote = { loss: number; out: bigint; at: string };
 
 const run = DEPLOYMENT?.sizeRun;
 const r = run && replay(run);
-const recorded = r && { loss: r.mainnetLost, out: r.mainnet, at: run.reference.read_at ?? run.run_at };
+const recorded = RECORDED;
 
 /** What mainnet pays for a size now. The figures stay blank until they are read, and the recorded 100,000 euro read only stands in when mainnet is silent. */
 function Order() {
@@ -49,13 +49,27 @@ function Order() {
       if (size === RECORDED_SIZE && recorded) show(recorded);
       else if (!stale) (broken ? setFailed : setSlow)(size);
     };
-    const late = setTimeout(fall(false), 15_000);
-    readDepth(BigInt(size) * UNIT).then((d) => show({ loss: d.loss, out: d.split.out, at: d.readAt }), fall(true));
+    const late = setTimeout(fall(false), 10_000);
+    readDepthShared(BigInt(size) * UNIT).then((d) => show({ loss: d.loss, out: d.split.out, at: d.readAt }), fall(true));
     return () => {
       stale = true;
       clearTimeout(late);
     };
   }, [size, attempt]);
+  const retry = (
+    <button
+      type="button"
+      className="min-h-11 text-foreground underline decoration-border underline-offset-4"
+      onClick={() => {
+        known.current.delete(size);
+        setFailed(null);
+        setSlow(null);
+        setAttempt((n) => n + 1);
+      }}
+    >
+      Try again
+    </button>
+  );
   const well = 'flex items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-4';
   const num = 'mt-1 block text-[30px] leading-9 font-semibold tracking-[-0.02em] text-foreground tabular-nums';
   return (
@@ -93,23 +107,16 @@ function Order() {
       </div>
       <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">
         {shown ? (
-          <>
-            {shown === recorded ? 'Recorded on' : 'Read from'} mainnet {shown.at.slice(0, 16).replace('T', ' ')} UTC.
-          </>
+          shown === recorded ? (
+            <>
+              Recorded read, {stamp(shown.at)}. Mainnet did not answer just now. {retry}
+            </>
+          ) : (
+            <>Read from mainnet {stamp(shown.at)}.</>
+          )
         ) : failed === size ? (
           <>
-            Mainnet did not answer.{' '}
-            <button
-              type="button"
-              className="min-h-11 text-foreground underline decoration-border underline-offset-4"
-              onClick={() => {
-                setFailed(null);
-                setSlow(null);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              Try again
-            </button>
+            Mainnet did not answer. {retry}
           </>
         ) : slow === size ? (
           'Mainnet is slow today. Still reading.'

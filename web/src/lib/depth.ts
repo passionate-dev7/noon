@@ -40,18 +40,22 @@ export function lossAgainst(out: bigint, size: bigint, probeOut: bigint, probe: 
   return Number(1_000_000n - (out * probe * 1_000_000n) / (probeOut * size)) / 1_000_000;
 }
 
+const TIMEOUT = 4_000;
+/** how long a read is reused across pages and size clicks */
+export const REUSE = 60_000;
+
 export type Raw = { request: string; body?: unknown; response: unknown };
 
 async function json(url: string, init: RequestInit, raw: Raw[], body?: unknown): Promise<any> {
   const venue = url.startsWith(HORIZON) ? 'Horizon' : 'Aquarius';
   let res: Response | undefined;
-  // a venue that limits bursts fails the request outright, so wait and ask again
+  // a venue that limits bursts fails the request outright: ask once more, then give up so a figure is never kept waiting
   for (let attempt = 0; ; attempt++) {
-    res = await fetch(url, { ...init, signal: AbortSignal.timeout(25_000) }).catch(() => undefined);
-    if (res?.ok || attempt === 3) break;
-    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) }).catch(() => undefined);
+    if (res?.ok || attempt === 1) break;
+    await new Promise((r) => setTimeout(r, 800));
   }
-  if (!res) throw new Error(`${venue} did not answer. It limits bursts of requests, so wait a minute.`);
+  if (!res) throw new Error(`${venue} did not answer. It limits bursts of requests.`);
   if (!res.ok) throw new Error(`${venue} answered ${res.status}.`);
   const data = await res.json();
   raw.push({ request: `${init.method ?? 'GET'} ${url}`, body, response: data });
@@ -130,4 +134,17 @@ export async function readDepth(size: bigint): Promise<Reading> {
     readAt: new Date().toISOString(),
     raw,
   };
+}
+
+const reads = new Map<string, { at: number; read: Promise<Reading> }>();
+
+/** readDepth, shared: the same size asked again within REUSE gets the same read, with its own read time. fresh asks the venues again. */
+export function readDepthShared(size: bigint, fresh = false): Promise<Reading> {
+  const key = size.toString();
+  const kept = reads.get(key);
+  if (!fresh && kept && Date.now() - kept.at < REUSE) return kept.read;
+  const read = readDepth(size);
+  reads.set(key, { at: Date.now(), read });
+  read.catch(() => reads.get(key)?.read === read && reads.delete(key));
+  return read;
 }

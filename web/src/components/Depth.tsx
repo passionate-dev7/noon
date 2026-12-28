@@ -4,10 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { STEPS, UNIT, lossAgainst, readDepth, type Reading } from '../lib/depth.ts';
+import { STEPS, UNIT, lossAgainst, readDepthShared, type Reading } from '../lib/depth.ts';
 import { money, percent } from '../lib/format.ts';
 import { TableBody } from '@/components/ui/table';
 import { Impact } from './Impact.tsx';
+import { RECORDED, RECORDED_SIZE, stamp } from './recorded.ts';
 import { Notice, Records, RecordHead, Seg, Status, Td, Th, Ticket, Tr } from './site.tsx';
 import { TokenPair, TokenPill } from './Token.tsx';
 
@@ -20,19 +21,22 @@ export function Depth() {
   const [custom, setCustom] = useState('');
   const [reading, setReading] = useState<Reading | null>(null);
   const [error, setError] = useState('');
+  const [stand, setStand] = useState<typeof RECORDED>(null);
   const [busy, setBusy] = useState(true);
   const latest = useRef(0);
 
-  const load = useCallback(async (n: number) => {
+  const load = useCallback(async (n: number, fresh = false) => {
     const id = ++latest.current;
     setBusy(true);
     setError('');
+    setStand(null);
     try {
-      const r = await readDepth(BigInt(n) * UNIT);
+      const r = await readDepthShared(BigInt(n) * UNIT, fresh);
       if (id === latest.current) setReading(r);
     } catch (err) {
       if (id !== latest.current) return;
       setReading(null);
+      setStand(n === RECORDED_SIZE ? RECORDED : null);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       if (id === latest.current) setBusy(false);
@@ -57,7 +61,8 @@ export function Depth() {
     lost: out === null ? '' : percent(lossAgainst(out, size, probeOut)),
   });
   const well = 'flex items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-4';
-  const status = busy ? <Status tone="idle">Reading mainnet</Status> : error ? <Status tone="bad">No answer</Status> : <Status tone="good">Read live</Status>;
+  const shown = busy ? null : reading ? { out: reading.split.out, loss: reading.loss } : stand;
+  const status = busy ? <Status tone="idle">Reading mainnet</Status> : stand ? <Status tone="warn">Recorded read</Status> : error ? <Status tone="bad">No answer</Status> : <Status tone="good">Read live</Status>;
 
   const rows = reading && [
     {
@@ -88,8 +93,8 @@ export function Depth() {
           <div className={well}>
             <div className="min-w-0 flex-1 text-sm text-muted-foreground">
               You get, best split
-              {reading && !busy ? (
-                <output className="mt-1 block truncate text-[30px] leading-9 font-semibold tracking-[-0.02em] text-foreground tabular-nums">{money(reading.split.out)}</output>
+              {shown ? (
+                <output className="mt-1 block truncate text-[30px] leading-9 font-semibold tracking-[-0.02em] text-foreground tabular-nums">{money(shown.out)}</output>
               ) : (
                 <Skeleton className="mt-2 mb-1 h-7 w-40" />
               )}
@@ -97,7 +102,8 @@ export function Depth() {
             <TokenPill code="USDC" />
           </div>
         </div>
-        <Impact read={reading && !busy ? { out: reading.split.out, loss: reading.loss } : null} />
+        <Impact read={shown} />
+        {stand && !busy && <p className="mt-3 text-sm text-muted-foreground">Recorded read, {stamp(stand.at)}.</p>}
         <div role="group" aria-label="Size in EURC" className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5">
           {SIZES.map((s) => (
             <Seg key={s} aria-pressed={s === size} onClick={() => setSize(s)} className="px-0">
@@ -131,9 +137,10 @@ export function Depth() {
 
       <section aria-live="polite" aria-busy={busy} aria-label="Reading" className="min-w-0">
         {error && (
-          <Notice tone="bad" role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Notice tone={stand ? 'warn' : 'bad'} role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {error}
-            <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void load(size)}>
+            {stand && ` The recorded read of ${stamp(stand.at)} is shown instead.`}
+            <Button type="button" variant="outline" size="sm" className="h-11" onClick={() => void load(size, true)}>
               Try again
             </Button>
           </Notice>
@@ -194,7 +201,7 @@ export function Depth() {
               The loss is compared with what a 100 euro sale gets at the same moment. This live reading asks Stellar’s exchange and pools, and Aquarius; run/depth.mjs in the repository also reads Soroswap and Phoenix.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Button type="button" size="lg" onClick={() => void load(size)}>
+              <Button type="button" size="lg" onClick={() => void load(size, true)}>
                 <RotateCw /> Read again
               </Button>
               <Button type="button" size="lg" variant="outline" onClick={download}>
