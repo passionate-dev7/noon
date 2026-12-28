@@ -462,8 +462,9 @@ export function Trade() {
                 the window for the cost of network fees. You never trade past your own limit, so set the worst price you accept.
               </li>
               <li>
-                A match away from the reference price is final only when the makers' phase ends. A seller matched below it can still buy from
-                themself at the reference, and the matched buyer then gets nothing.
+                The reference is the last price of the auction, or its starting price before the first trade. If you buy below it, your match is
+                final only when the makers' phase ends: until then the seller can buy from themself at the reference, and you get your dollars
+                back instead of euros.
               </li>
             </ul>
           </section>

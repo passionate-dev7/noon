@@ -1,10 +1,10 @@
 # Noon
 
-**Once a day, every euro and dollar order on Stellar meets at one price. Large orders stay sealed until nobody can answer them.**
+**One euro price a day on Stellar, set at noon UTC. A large order can stay hidden until ordering closes.**
 
 Live on testnet: **https://passionate-dev7.github.io/noon/**
 
-Noon is a daily auction between euros and dollars. Traders send their orders first, open or sealed. Market makers then see the leftover size and compete to fill it. Everyone who trades gets the same price.
+Noon is a daily auction between euros and dollars. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
 
 ## Selling 100,000 euros: 0.15% or 8.55%
 
@@ -47,7 +47,7 @@ This builds the contracts, deploys your own auction on testnet and plays one ful
 
 | Contract | Address |
 |---|---|
-| Daily auction | [CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI](https://stellar.expert/explorer/testnet/contract/CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI) |
+| Daily auction, price at 12:00 UTC | [CAW55LZLFYJ37DXAZZWIYGMKX5IONW6WUDC7TN5LAT3K3RDZ7Z6Y3P33](https://stellar.expert/explorer/testnet/contract/CAW55LZLFYJ37DXAZZWIYGMKX5IONW6WUDC7TN5LAT3K3RDZ7Z6Y3P33) |
 | Short rounds of 3 minutes, for visitors | [CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI](https://stellar.expert/explorer/testnet/contract/CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI) |
 | Mandate, the account an agent may only sell from | [CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE](https://stellar.expert/explorer/testnet/contract/CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE) |
 | The 100,000 sale | [CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK](https://stellar.expert/explorer/testnet/contract/CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK) |
@@ -65,7 +65,7 @@ A smaller round has a trader who seals an order ([4659ea4e…](https://stellar.e
 ## A round, start to finish
 
 1. **Orders.** Until the cutoff, anyone can buy or sell with a limit price. An open order locks its funds and can be cancelled. A sealed order shows only a hash and a bond.
-2. **Reveal.** Sealed orders open. No new order comes in and none is cancelled, so nobody can answer a reveal.
+2. **Reveal.** Sealed orders open. No new order comes in and none is cancelled, so nobody can answer a reveal before the makers' phase.
 3. **Imbalance.** The contract shows the leftover size and side. Makers compete to fill it.
 4. **Clear.** Anyone can trigger it. The contract picks the price that trades the most volume, and everyone gets that price.
 5. **Claim.** Each owner collects their fill and any refund.

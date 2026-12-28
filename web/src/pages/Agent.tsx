@@ -133,7 +133,7 @@ export function Agent() {
               <h2 id="rec-h">A recorded sale</h2>
               <p className="muted">
                 An agent sold {money(BigInt(MANDATE_RUN.sold))} euros for {money(BigInt(MANDATE_RUN.received))} USDC from the mandate above.
-                Every step is on the ledger, including the order the mandate refused.
+                Steps with a link are on the ledger, including an order the mandate refused. The other refusals are the network's answer to a signed call.
               </p>
               <ol className="log">
                 {MANDATE_RUN.steps.map((s) => (

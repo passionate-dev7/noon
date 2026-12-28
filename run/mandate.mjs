@@ -7,10 +7,10 @@
 //   cd web && npm install && cd .. && node run/mandate.mjs
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
-import { U, i128, passphrase, record, sdk, send, server, sleep, trader, u } from "./net.mjs";
+import { U, address, build, call, delegated, i128, match, passphrase, record, sdk, send, server, sleep, termsValue, trader, u, view } from "./net.mjs";
 import { sealHash } from "./seal.mjs";
 
-const { Address, Contract, Operation, TransactionBuilder, authorizeEntry, buildWithDelegatesEntry, nativeToScVal, rpc, scValToNative, xdr } = sdk;
+const { Address, Contract, Operation, TransactionBuilder, rpc, xdr } = sdk;
 const root = new URL("../", import.meta.url);
 const OUT = new URL("deployments/mandate.json", root);
 const WASM = new URL("target/wasm32v1-none/release/mandate.wasm", root);
@@ -19,47 +19,10 @@ const SELL = 1;
 const BUY = 0;
 const SIZE = 100n * U;
 const steps = [];
-const address = (a) => new Address(a).toScVal();
 const say = (label, hash) => {
   steps.push({ step: label, hash });
   console.log(`  ${label.padEnd(66)} ${hash}`);
 };
-const match = (got, want, what) => {
-  if (String(got) !== String(want)) throw new Error(`${what}: got ${got}, want ${want}`);
-};
-const call = (contract, fn, ...args) => new Contract(contract).call(fn, ...args);
-
-async function build(key, operation) {
-  const source = await server.getAccount(key.publicKey());
-  return new TransactionBuilder(source, { fee: "1000000", networkPassphrase: passphrase }).addOperation(operation).setTimeout(60).build();
-}
-
-async function view(contract, fn, ...args) {
-  const sim = await server.simulateTransaction(await build(owner, call(contract, fn, ...args)));
-  if (!rpc.Api.isSimulationSuccess(sim)) throw new Error(`${fn}: ${sim.error}`);
-  return scValToNative(sim.result.retval);
-}
-
-/** The operation with the mandate's authorization in it, signed by `key` as its delegate (CAP-71). */
-async function delegated(key, operation, simulated) {
-  const plain = await build(key, operation);
-  const sim = simulated ?? (await server.simulateTransaction(plain));
-  if (!rpc.Api.isSimulationSuccess(sim)) throw new Error(sim.error);
-  // about a minute: an unused signature can be sent by whoever saw it
-  const until = sim.latestLedger + 12;
-  const auth = await Promise.all(
-    sim.result.auth.map((entry) =>
-      authorizeEntry(
-        buildWithDelegatesEntry({ entry, validUntilLedgerSeq: until, delegates: [{ address: key.publicKey() }] }),
-        key,
-        until,
-        passphrase,
-        key.publicKey(),
-      ),
-    ),
-  );
-  return Operation.invokeHostFunction({ func: plain.operations[0].func, auth });
-}
 
 const code = (n) => `Error(Contract, #${n})`;
 
@@ -104,7 +67,7 @@ async function refusedOnLedger(label, operation) {
 
 async function phase(want, spare = 0) {
   for (;;) {
-    const market = await view(auction, "market");
+    const market = await view(owner, auction, "market");
     const now = Math.floor(Date.now() / 1000);
     const ends = { 0: market.order_ends_at, 3: market.reveal_ends_at, 1: market.imbalance_ends_at, 2: market.round_ends_at }[market.phase];
     if (market.phase === want && Number(ends) - now > spare) return market;
@@ -125,18 +88,15 @@ if (existsSync(WASM)) {
 }
 
 console.log("== the mandate: 100 euros a round, only here, never under the limit");
-const start = await view(auction, "market");
+const start = await view(owner, auction, "market");
 const floor = start.reference - (start.reference * 20n) / 10_000n;
 const terms = { sell_cap: SIZE, bond_cap: 20n * U, min_price: floor };
-const termsVal = nativeToScVal(terms, {
-  type: { sell_cap: ["symbol", "i128"], bond_cap: ["symbol", "i128"], min_price: ["symbol", "i128"] },
-});
 const made = await send(
   owner,
   Operation.createCustomContract({
     address: new Address(owner.publicKey()),
     wasmHash: hash,
-    constructorArgs: [address(owner.publicKey()), address(agent.publicKey()), address(auction), termsVal],
+    constructorArgs: [address(owner.publicKey()), address(agent.publicKey()), address(auction), termsValue(terms)],
   }),
 );
 const mandate = made.value;
@@ -165,21 +125,21 @@ const sealed = Buffer.from(sealHash(auction, mandate, market.round, SELL, SIZE, 
 say("the agent seals the sale of 100 euros", (await act("seal", u(market.round, "u64"), u(sealed, "bytes"), i128(bond), u(1n, "u64"))).hash);
 await phase(3, 15);
 say("the agent opens it in the reveal window", (await act("reveal", u(1n, "u64"), u(SELL, "u32"), i128(SIZE), i128(floor), u(salt, "bytes"))).hash);
-const used = await view(mandate, "used");
+const used = await view(owner, mandate, "used");
 match(used.sold, SIZE, "cap used");
 await phase(1, 10);
 const bid = reference - (reference * 5n) / 10_000n;
 say("a maker buys 100 euros", (await send(maker, call(auction, "order", address(maker.publicKey()), u(BUY, "u32"), i128(SIZE), i128(bid), u(1n, "u64")))).hash);
 await phase(2);
-const before = await view(record.quote.sac, "balance", address(mandate));
+const before = await view(owner, record.quote.sac, "balance", address(mandate));
 const claim = await send(maker, call(auction, "claim", address(mandate), u(1n, "u64")));
 say("anyone claims for the mandate, the dollars land in it", claim.hash);
 match(claim.value.filled, SIZE, "filled");
-const after = await view(record.quote.sac, "balance", address(mandate));
+const after = await view(owner, record.quote.sac, "balance", address(mandate));
 match(after - before, claim.value.quote, "dollars received");
 const out = await send(owner, call(mandate, "withdraw", address(record.quote.sac), address(owner.publicKey()), i128(after)));
 say("the owner takes the dollars out", out.hash);
-match(await view(record.quote.sac, "balance", address(mandate)), 0, "dollars left");
+match(await view(owner, record.quote.sac, "balance", address(mandate)), 0, "dollars left");
 
 const text = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v)]));
 writeFileSync(

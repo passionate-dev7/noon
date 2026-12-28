@@ -23,13 +23,13 @@ OUT=deployments/testnet.json
 WASM=target/wasm32v1-none/release/auction.wasm
 U=10000000
 # seconds: period, ORDER, REVEAL, IMBALANCE
-DAILY="86400 79200 1800 3600"
 SHORT="180 75 45 50"
 OWN="3600 110 60 75"
 
 MODE=${1:-play}
 case $MODE in play | size | deploy) ;; *) echo "usage: $0 [size|deploy]" >&2; exit 2 ;; esac
 [ "$MODE" = deploy ] || [ -f "$OUT" ] || { echo "$OUT is missing" >&2; exit 1; }
+[ "$MODE" != deploy ] || [ $((($(date +%s) % 86400 + 43200) % 86400)) -lt 72000 ] || { echo "too close to noon UTC, deploy after 12:00" >&2; exit 1; }
 
 CFG="$PWD/.stellar/$MODE-$(date +%s)"
 mkdir -p "$CFG"
@@ -293,6 +293,8 @@ if [ "$MODE" = deploy ]; then
   step "issuer offers TESTEUR at 0.1 XLM" "$HASH"
 
   echo "== auctions"
+  # the daily price is set at 12:00 UTC: ORDER lasts until 90 minutes before that
+  DAILY="86400 $(((43200 - $(date +%s) % 86400 + 86400) % 86400 - 5400)) 1800 3600"
   deploy_auction "$BASE" "$QUOTE" "$DAILY" "$START"
   DAILY_ID=$ID DAILY_TX=$HASH
   step "deploy the daily auction" "$HASH"

@@ -27,7 +27,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   useEffect(() => {
-    document.title = route.path ? `${route.label} · Noon` : 'Noon: one price a day for euros and dollars on Stellar';
+    document.title = route.path ? `${route.label} · Noon` : 'Noon: one euro price a day on Stellar';
   }, [route]);
   const Page = route.page;
 

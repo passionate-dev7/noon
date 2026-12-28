@@ -314,6 +314,13 @@ async function deployment(file, measured) {
   // the demo auction is new, so round 0 is priced around its start price
   await round("demo_run", record.demo_run, configs.demo_run);
   await round("short_run", record.short_run, configs.short);
+  if (file === "testnet.json") {
+    const { genesis, order_secs, reveal_secs, imbalance_secs } = configs.daily;
+    const setAt = [genesis, order_secs, reveal_secs, imbalance_secs].reduce((t, n) => t + Number(n), 0) % 86_400;
+    check(setAt === 43_200, "the daily price is set at 12:00:00 UTC", `${setAt} s after midnight`);
+    // round 0 of the daily auction, recorded once its noon has passed
+    if (record.daily_run) await round("daily_run", record.daily_run, configs.daily);
+  }
   await round("size_run", record.size_run, configs.size_run);
   reading(record.size_run, configs.size_run);
   if (existsSync(new URL(`deployments/${measured}`, root))) {

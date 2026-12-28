@@ -14,10 +14,11 @@ export function Today() {
   return (
     <>
       <div className="intro">
-        <h1>Once a day, every euro and dollar order meets at one price.</h1>
+        <h1>One euro price a day, set at noon UTC.</h1>
         <p>
-          Large orders can stay sealed until no new order can answer them. Then market makers compete to fill what is left over, and everyone
-          who trades gets the same rate. <a href="#/try">Run a full round yourself in a few minutes.</a>
+          Buy or sell euros for dollars on Stellar. A large order can stay hidden until ordering closes. Then it is public, market makers
+          compete to fill what is left, and everyone who trades gets the same price.{' '}
+          <a href="#/try">Run a full round yourself in about five minutes.</a>
         </p>
       </div>
       {DEPLOYMENT?.sizeRun && <Compare run={DEPLOYMENT.sizeRun} />}

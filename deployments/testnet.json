@@ -19,14 +19,15 @@
     "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
   },
   "daily": {
-    "id": "CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI",
-    "deploy_tx": "f52ec2e1c0e1b1925cf6e43ae95afdbeb09719d1b7ad7e410b392dd1e2a0e4fd",
+    "id": "CAW55LZLFYJ37DXAZZWIYGMKX5IONW6WUDC7TN5LAT3K3RDZ7Z6Y3P33",
+    "deploy_tx": "7b291ecfc4c31a63997a5270e3472a1cc8f98ec8507d1db90f367781a92d6a8a",
     "period_secs": 86400,
-    "order_secs": 79200,
+    "order_secs": 77054,
     "reveal_secs": 1800,
     "imbalance_secs": 3600,
-    "start_price": "10654000",
-    "tick_bps": 1
+    "start_price": "10648000",
+    "tick_bps": 1,
+    "start_price_read_at": "2026-12-28T13:05:37Z"
   },
   "short": {
     "id": "CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI",
@@ -59,6 +60,10 @@
     {
       "step": "deploy the short-round auction",
       "hash": "13ce5de0dda6f68958b1d093cbf73119d9b53eb895bf973e5ebb980f044ed0ad"
+    },
+    {
+      "step": "deploy the daily auction with its price at 12:00 UTC",
+      "hash": "7b291ecfc4c31a63997a5270e3472a1cc8f98ec8507d1db90f367781a92d6a8a"
     }
   ],
   "demo_run": {
