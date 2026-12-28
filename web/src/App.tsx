@@ -38,7 +38,7 @@ function page(path: string) {
 }
 
 const Brand = () => (
-  <Link className="flex items-center gap-2.5 text-[19px] font-semibold tracking-[-0.02em]" to="/">
+  <Link className="flex min-h-11 items-center gap-2.5 text-[19px] font-semibold tracking-[-0.02em]" to="/">
     <svg viewBox="0 0 24 24" aria-hidden="true" className="size-6">
       <circle cx="12" cy="12" r="11" className="fill-brand" />
       <path d="M6 12h12" stroke="#0f0f0f" strokeWidth="2" strokeLinecap="round" />
@@ -60,7 +60,7 @@ export function App() {
     document.title = PAGES.find((p) => p.path === path)!.title;
     setOpen(false);
   }, [path]);
-  const foot = 'text-[15px] text-muted-foreground transition-colors hover:text-foreground';
+  const foot = 'inline-flex min-h-11 items-center text-[15px] text-muted-foreground transition-colors hover:text-foreground';
   return (
     <>
       <a className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2" href="#main">
@@ -83,10 +83,10 @@ export function App() {
           </nav>
           <div className="ml-auto flex items-center gap-2.5">
             <span className="mr-1 hidden rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground 2xl:inline">Stellar testnet</span>
-            <Button asChild variant="outline" className="hidden sm:inline-flex">
+            <Button asChild variant="outline" className="hidden h-11 sm:inline-flex">
               <Link to="/trade">Trade</Link>
             </Button>
-            <Button asChild>
+            <Button asChild className="h-11">
               <Link to="/try">Try it</Link>
             </Button>
             <Sheet open={open} onOpenChange={setOpen}>
