@@ -143,9 +143,11 @@ export function App() {
             )}
           </nav>
         </Wrap>
-        <Wrap className="border-t py-6 text-sm text-muted-foreground">
-          Open orders are public, sealed ones until they are revealed. Everyone sees the leftover size before the price is set. A limit protects you from a bad price, not
-          from being seen. Auctions run on testnet. Mainnet figures are read only.
+        <Wrap>
+          <p className="border-t py-6 text-sm text-muted-foreground">
+            Open orders are public, sealed ones until they are revealed. Everyone sees the leftover size before the price is set. A limit protects you from a bad price, not
+            from being seen. Auctions run on testnet. Mainnet figures are read only.
+          </p>
         </Wrap>
       </footer>
     </>
