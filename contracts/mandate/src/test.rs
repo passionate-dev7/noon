@@ -3,6 +3,7 @@ extern crate std;
 use super::*;
 use auction::{Auction, AuctionClient, Phase, Side, SCALE as U};
 use soroban_sdk::{
+    auth::{ContractExecutable, CreateContractHostFnContext},
     contract, contractimpl,
     testutils::{Address as _, Ledger as _},
     vec,
@@ -365,6 +366,15 @@ fn every_refusal_has_its_reason() {
     let sale = w.order(Side::Sell, U, START);
     assert_eq!(one(&other, "order", sale.clone()), Err(Error::NotAllowed));
     assert_eq!(one(a, "clear", vec![&w.env]), Err(Error::NotAllowed));
+
+    let deploy = Context::CreateContractHostFn(CreateContractHostFnContext {
+        executable: ContractExecutable::Wasm(BytesN::from_array(&w.env, &[1; 32])),
+        salt: BytesN::from_array(&w.env, &[1; 32]),
+    });
+    let deployed = w
+        .env
+        .as_contract(&w.id, || spend(&w.env, &load(&w.env), vec![&w.env, deploy]));
+    assert_eq!(deployed, Err(Error::NotAllowed));
 
     // money leaves only with an order that asks for it, and only to the auction
     for asset in [b, q] {

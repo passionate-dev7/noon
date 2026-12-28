@@ -105,7 +105,7 @@ async function cost(hash) {
 }
 
 const deployer = await account();
-const traders = await Promise.all(Array.from({ length: TRADERS }, trader));
+const traders = await Promise.all(Array.from({ length: TRADERS }, () => trader()));
 console.log(`${TRADERS} traders funded`);
 
 const runs = [];

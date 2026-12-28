@@ -196,9 +196,10 @@ struct Terms { sell_cap: i128,    // base the agent may offer per round; one rou
 - Only sells, at a limit of `min_price` or better, up to `sell_cap` a round. A cancelled order still counts. The call must be the auction's own, and the only transfer inside it is what the order locks.
 - A sealed order is checked when it opens, because its content is hidden before that. One that breaks the terms is refused then and loses its bond, so the agent can lose `bond_cap` a round and no more that way.
 - The bond is 1% of the size in a normal round at `tick_bps = 1`, and up to 16% after twelve rounds without a trade of 1,000 base. Set `bond_cap` with that in mind.
-- `claim` pays the mandate, and anyone may call it. Only the owner moves money out.
+- `claim` pays the mandate, and anyone may call it. Only the owner can withdraw.
 - Worst case with a stolen agent key, per round: `sell_cap` sold at `min_price` to the thief, and `bond_cap` lost. There is no limit over many rounds, so watch the account and keep `min_price` near the market.
-- To close it: `set_terms` with caps of 0, cancel or claim what is open, then `withdraw`. An owner who names themself as agent can cancel open orders. They can open a sealed order only with its side, amount, limit and salt, so the agent has to hand these to the owner when it seals.
+- To close it: `set_terms` with caps of 0, wait for open orders and claim them, then `withdraw`. An owner who names themself as agent can cancel open orders until the ORDER phase ends.
+- **If a sealed order is waiting, open it before you set the caps to 0**, or its bond is lost: the caps count when it opens. An owner can do that as agent, with `sell_cap` and `min_price` that still allow the order, and only with its side, amount, limit and salt. So the agent has to hand these to the owner when it seals.
 - A signed call works until its expiry ledger, for whoever sends it. Sign for about a minute, not longer.
 - Check `mandate()` and the auction's address before you send money to a mandate somebody else created.
 
@@ -208,10 +209,10 @@ struct Terms { sell_cap: i128,    // base the agent may offer per round; one rou
 | 2 | NotAllowed | any other call, contract, recipient or amount |
 | 3 | OnlySells | a buy |
 | 4 | BelowMinPrice | a limit under `min_price` |
-| 5 | AboveSellCap | more than what is left of `sell_cap` in this round |
-| 6 | AboveBondCap | more than what is left of `bond_cap` in this round |
+| 5 | AboveSellCap | 0 or less, or more than what is left of `sell_cap` in this round |
+| 6 | AboveBondCap | 0 or less, or more than what is left of `bond_cap` in this round |
 
-The network reports a refusal as `Error(Auth, InvalidAction)` from the auction; the code above is in the diagnostic events. Event: `mandate_set`, topics owner and agent, data sell_cap, bond_cap, min_price.
+The network reports a refusal as `Error(Auth, InvalidAction)` from the contract that was called; the code above is in the diagnostic events. Event: `mandate_set`, topics owner and agent, data sell_cap, bond_cap, min_price.
 
 ## Worked example
 

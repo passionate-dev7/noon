@@ -114,9 +114,15 @@ async function phase(want, spare = 0) {
 
 console.log("== an owner, an agent and a maker, fresh from friendbot");
 let [owner, agent, maker] = await Promise.all([trader("150", "25"), trader("1", "1"), trader("1", "120")]);
-const wasm = readFileSync(WASM);
-const hash = createHash("sha256").update(wasm).digest();
-await send(owner, Operation.uploadContractWasm({ wasm }));
+let hash;
+if (existsSync(WASM)) {
+  const wasm = readFileSync(WASM);
+  hash = createHash("sha256").update(wasm).digest();
+  await send(owner, Operation.uploadContractWasm({ wasm }));
+} else {
+  // no local build: the recorded code is on testnet already
+  hash = Buffer.from(JSON.parse(readFileSync(OUT)).wasm_hash, "hex");
+}
 
 console.log("== the mandate: 100 euros a round, only here, never under the limit");
 const start = await view(auction, "market");

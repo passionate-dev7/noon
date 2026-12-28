@@ -79,26 +79,26 @@ A hidden order that nobody has to open is a free option: seal it, watch the othe
 
 ## Let an agent sell for you
 
-A sealed order needs somebody who comes back to open it. A treasurer can hand that to an agent without handing over the money. The treasurer puts the euros into a **mandate**, an account of their own on Stellar, and names the agent's key. The contract holds the agent to four terms:
+A sealed order needs somebody who comes back to open it. A treasurer can hand that to an agent without handing over the money. The treasurer puts the euros, and dollars for the bond, into a **mandate**, an account of their own on Stellar, and names the agent's key. The contract holds the agent to four terms:
 
 - it sells euros for dollars, only in this auction
 - up to a cap per round, which is a cap per day in the daily auction
 - never with a limit under the owner's lowest price
 - with a capped amount at risk as bonds
 
-The agent signs with its own key and never holds the euros or the dollars. Fills are paid to the mandate. Only the owner takes money out, and the owner can change the agent and the terms at any time.
+The agent signs with its own key and never holds the euros or the dollars. Fills are paid to the mandate. Only the owner can withdraw, and the owner can change the agent and the terms at any time.
 
 One such sale is on testnet, in mandate [CBOQ37I7…](https://stellar.expert/explorer/testnet/contract/CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE) with a cap of 100 euros a round:
 
 1. The agent signs a sale one unit above the cap and sends it. The mandate refuses, so the transaction fails on the ledger: [38177031…](https://stellar.expert/explorer/testnet/tx/38177031612ff00452b7c5911e3b337ac3b241f1c42d44b193f53ae4af7187e3)
 2. The agent seals the sale of 100 euros: [a3a3f418…](https://stellar.expert/explorer/testnet/tx/a3a3f418e825070ae85b843aa4a081f926373ae6fefbf512edf3a01c90be1687)
-3. It opens the order in the reveal window, while the owner is away: [3ab7a363…](https://stellar.expert/explorer/testnet/tx/3ab7a3633a838d8531bac340080e342cb5e245eee1771b2e73b87eb1024ab790)
+3. It opens the order in the reveal window, without a signature from the owner: [3ab7a363…](https://stellar.expert/explorer/testnet/tx/3ab7a3633a838d8531bac340080e342cb5e245eee1771b2e73b87eb1024ab790)
 4. The 106.24 USDC land in the mandate: [1da302ba…](https://stellar.expert/explorer/testnet/tx/1da302ba278cbd54e480734e1ca4deb3eb3b140c8e827fb59b4ccde1599d20ea)
 5. The owner takes the dollars out: [1741ad14…](https://stellar.expert/explorer/testnet/tx/1741ad14037e6ea819bdd6aaf307d731d56f5a913ff303e653801655ddb969b7)
 
-Play it yourself with fresh accounts in about five minutes: `cd web && npm ci && cd .. && node run/mandate.mjs`. The maker in it is ours. The agent signs as a delegate of the account (CAP-71), so it can be a key, a multisig account or another contract.
+Play it yourself with fresh accounts in about five minutes, with Node only: `cd web && npm ci && cd .. && node run/mandate.mjs`. The maker in it is ours. The agent signs as a delegate of the account (CAP-71), so it can be a key, a multisig account or another contract.
 
-If the agent's key is stolen, the thief can sell up to the cap at the lowest price, each round, and lose the bonds. So keep the lowest price near the market, and set the caps to 0 to stop everything. The full terms are in [contracts/CALLS.md](contracts/CALLS.md#mandate-an-agent-that-may-only-sell).
+If the agent's key is stolen, the thief can sell up to the cap at the lowest price, each round, and lose the bonds. So keep the lowest price near the market, and set the caps to 0 to stop new orders. Open a waiting sealed order before that, or its bond is lost. The full terms are in [contracts/CALLS.md](contracts/CALLS.md#mandate-an-agent-that-may-only-sell).
 
 ## Two sides of the table
 
