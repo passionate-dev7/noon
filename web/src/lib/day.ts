@@ -1,8 +1,8 @@
 /** The daily auction's clock in UTC hours, as its contract is configured: orders open again at 13:05 and close at 10:30. */
 export const PHASES = [
-  { from: 13 + 5 / 60, name: 'Orders', says: 'Send an open order or a sealed one. Anyone can still cancel.' },
+  { from: 13 + 5 / 60, name: 'Orders', says: 'Send an open order or a sealed one. You can still cancel your order.' },
   { from: 10.5, name: 'Sealed orders open', says: 'No new order comes in. A sealed order that stays shut loses its bond.' },
-  { from: 11, name: 'Makers bid', says: 'The leftover size is public. Makers compete to fill it.' },
+  { from: 11, name: 'Makers bid', says: 'The size left without a match is public. Makers, the trading firms of this auction, bid for it.' },
   { from: 12, name: 'One price', says: 'Every order that trades gets the same price.' },
 ];
 

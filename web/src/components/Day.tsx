@@ -36,7 +36,7 @@ function Field({ hour }: { hour: number }) {
   );
 }
 
-export function Day({ children }: { children: ReactNode }) {
+export function Day({ children, aside }: { children: ReactNode; aside: ReactNode }) {
   const [hour, setHour] = useState(() => (Date.now() / 3_600_000) % 24);
   const touched = useRef(false);
   useEffect(() => {
@@ -64,7 +64,10 @@ export function Day({ children }: { children: ReactNode }) {
     <section className={isDay(hour) ? 'day' : 'day night'} aria-label="A day of the auction">
       <div className="day-field">
         <Field hour={hour} />
-        <div className="wrap day-copy">{children}</div>
+        <div className="wrap day-copy">
+          <div>{children}</div>
+          {aside}
+        </div>
       </div>
       <div className="day-read">
         <div className="wrap">
@@ -89,7 +92,10 @@ export function Day({ children }: { children: ReactNode }) {
               <li key={p.name}>
                 <button type="button" aria-pressed={i === phase} onClick={() => move(Math.ceil(p.from * 4) / 4)}>
                   <b>{clock(p.from)}</b> {p.name}
-                  <span>{local(p.from)} your time</span>
+                  <span>
+                    {i ? '' : 'the day before, '}
+                    {local(p.from)} your time
+                  </span>
                 </button>
               </li>
             ))}

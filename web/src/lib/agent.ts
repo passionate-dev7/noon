@@ -102,7 +102,7 @@ export async function misbehave(key: string) {
     run.tries[key] = rpc.Api.isSimulationSuccess(sim)
       ? { text: `${bad.label}: the network would take it. The mandate should have refused.`, bad: true }
       : code
-        ? { text: `${bad.label}: refused by the mandate, Error(Contract, #${code}) ${REFUSALS[code][0]}. ${REFUSALS[code][1]}` }
+        ? { text: `${bad.label}: refused by the mandate. ${REFUSALS[code][1]}` }
         : { text: `${bad.label}: the network refused it, but the mandate gave no code. ${explain(sim.error)}`, bad: true };
   } catch (err) {
     run.tries[key] = { text: `${bad.label}: ${err instanceof UserError ? err.message : explain(err)}`, bad: true };

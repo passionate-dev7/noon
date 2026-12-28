@@ -1,3 +1,5 @@
+import { money } from './format.ts';
+
 export type Level = { tick: number; offered: bigint; wanted: bigint };
 
 /** Euro size per price tick, highest price first. Side 1 sells euros, side 0 buys them. */
@@ -40,3 +42,12 @@ export function meet(book: Level[]): Meeting {
   // a stable sort keeps the lower tick first among equals
   return all.filter((x) => x.matched >= most - most / 100n).sort((a, b) => Math.abs(a.tick - 50) - Math.abs(b.tick - 50))[0];
 }
+
+/** A claim in one sentence. A buyer's leftover dollars and a seller's leftover euros come back with it. */
+export const paid = (side: number, p: { filled: bigint; base: bigint; quote: bigint }) => {
+  const sells = side === 1;
+  const back = sells ? p.base : p.quote;
+  const rest = back > 0n ? ` ${money(back)} ${sells ? 'euros' : 'USDC'} came back unused.` : '';
+  if (p.filled === 0n) return `traded nothing.${rest}`;
+  return (sells ? `sold ${money(p.filled)} euros for ${money(p.quote)} USDC.` : `bought ${money(p.filled)} euros.`) + rest;
+};

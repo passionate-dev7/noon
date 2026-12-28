@@ -13,16 +13,15 @@ export function Rounds() {
   return (
     <>
       <div className="title">
-        <h1>Today’s round</h1>
+        <h1>Rounds, live from testnet</h1>
         <p>
           Read from <ContractLink id={DEPLOYMENT.daily}>the daily auction</ContractLink> on Stellar testnet. The euro is TESTEUR, our own test
           asset. Round 0 is played by our own accounts.
         </p>
       </div>
+      <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} />
       <section className="panel" aria-labelledby="book-h">
-        <h2 id="book-h" className="sr">
-          The book
-        </h2>
+        <h2 id="book-h">Today’s round</h2>
         {!live ? (
           <p className="muted">{error || 'Reading the auction from testnet.'}</p>
         ) : (
@@ -40,7 +39,6 @@ export function Rounds() {
           </>
         )}
       </section>
-      <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} />
     </>
   );
 }

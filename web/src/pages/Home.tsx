@@ -12,52 +12,58 @@ import { Link } from '../router.tsx';
 
 const SIZE = 100_000n * UNIT;
 
-/** The recorded loss first, then the one mainnet quotes now. */
-function Loss({ recorded, out, at: when }: { recorded: number; out: bigint; at: string }) {
-  const [now, setNow] = useState<{ loss: number; out: bigint; at: string } | null>(null);
-  const [failed, setFailed] = useState(false);
+type Quote = { loss: number; out: bigint; at: string };
+
+/** What mainnet quotes now. The number stays blank until it is read, and the recorded one only stands in when mainnet is silent. */
+function Loss({ recorded }: { recorded: Quote }) {
+  const [shown, setShown] = useState<Quote | null>(null);
   useEffect(() => {
+    // the first answer stays, so the number never changes under the reader
+    const show = (q: Quote) => setShown((was) => was ?? q);
+    const late = setTimeout(() => show(recorded), 15_000);
     readDepth(SIZE).then(
-      (r) => setNow({ loss: r.loss, out: r.split.out, at: r.readAt }),
-      () => setFailed(true),
+      (r) => show({ loss: r.loss, out: r.split.out, at: r.readAt }),
+      () => show(recorded),
     );
+    return () => clearTimeout(late);
   }, []);
-  const shown = now ?? { loss: recorded, out, at: when };
-  const gone = (Number(shown.out) / 1e7) * (shown.loss / (1 - shown.loss));
+  const gone = shown && (Number(shown.out) / 1e7) * (shown.loss / (1 - shown.loss));
   return (
-    <section className="wrap loss-big" aria-labelledby="loss-h">
-      <h2 id="loss-h">Sell 100,000 euros on Stellar today and lose</h2>
-      <p className="huge">{percent(shown.loss)}</p>
-      <div>
-        <p>
-          That is {Math.round(gone).toLocaleString('en-US')} USDC gone, even when the sale is split the best way across mainnet venues.
-        </p>
-        <p className="muted" aria-live="polite">
-          {now ? 'Read from mainnet' : failed ? 'Recorded on mainnet' : 'Reading mainnet now. Recorded'} {shown.at.slice(0, 16).replace('T', ' ')} UTC, against the rate for 100 EURC.
-        </p>
-        <Link className="btn" to="/cost">
-          Read your own size
-        </Link>
-      </div>
-    </section>
+    <div className="today" aria-live="polite">
+      <h2>Sell 100,000 euros on Stellar today and lose</h2>
+      <p className="huge">{shown ? percent(shown.loss) : ' '}</p>
+      <p>
+        {shown ? (
+          <>
+            {Math.round(gone!).toLocaleString('en-US')} USDC gone, compared with what a 100 euro sale gets.{' '}
+            {shown === recorded ? 'Recorded on' : 'Read from'} mainnet {shown.at.slice(0, 16).replace('T', ' ')} UTC.
+          </>
+        ) : (
+          'Reading mainnet now.'
+        )}{' '}
+        <Link to="/cost">Read your own size</Link>
+      </p>
+    </div>
   );
 }
 
+const run = DEPLOYMENT?.sizeRun;
+const r = run && replay(run);
+const recorded = r && { loss: r.mainnetLost, out: r.mainnet, at: run.reference.read_at ?? run.run_at };
+
 export function Home() {
   const { live, error } = useLive(DEPLOYMENT?.daily);
-  const run = DEPLOYMENT?.sizeRun;
-  if (!DEPLOYMENT || !run) return <p className="wrap bad">{LOAD_ERROR}</p>;
-  const r = replay(run);
+  if (!DEPLOYMENT || !r || !recorded) return <p className="wrap bad">{LOAD_ERROR}</p>;
   const { orders } = at(r, STAGES - 1);
   return (
     <>
-      <Day>
+      <Day aside={<Loss recorded={recorded} />}>
         <h1>
           One price for <br />
           the euro. <br />
           Every noon.
         </h1>
-        <p>One auction a day on Stellar. Everyone who trades gets the same price, and makers compete for what is left over.</p>
+        <p>One auction a day on Stellar, at 12:00 UTC. Everyone who trades gets the same price. What is left without a match is open to bids from trading firms.</p>
         <p className="actions">
           <Link className="btn ink" to="/try">
             Play a whole round
@@ -67,8 +73,6 @@ export function Home() {
           </Link>
         </p>
       </Day>
-
-      <Loss recorded={r.mainnetLost} out={r.mainnet} at={run.reference.read_at ?? run.run_at} />
 
       <section className="sunny" aria-labelledby="met-h">
         <div className="wrap met">
@@ -107,7 +111,7 @@ export function Home() {
           </li>
           <li>
             <h3>Sealed until the cutoff</h3>
-            <p>Side, size and limit stay hidden until ordering closes. The bond shows only a ceiling on the size.</p>
+            <p>Side, size and limit stay hidden until ordering closes. The bond only shows how big the order could be at most.</p>
           </li>
         </ul>
       </section>

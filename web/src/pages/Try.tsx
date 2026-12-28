@@ -5,20 +5,23 @@ import { ContractLink, TxLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import { UserError, explain } from '../lib/errors.ts';
 import { useLive } from '../lib/live.ts';
-import { playRound, type Line } from '../lib/round.ts';
+import { money, price } from '../lib/format.ts';
+import { playRound, type Line, type Outcome } from '../lib/round.ts';
+import { Link } from '../router.tsx';
 
 // kept outside the component so a round keeps running if the visitor changes page
-const run = { lines: [] as (Line & { bad?: boolean })[], busy: false, redraw: () => {} };
+const run = { lines: [] as (Line & { bad?: boolean })[], busy: false, outcome: null as Outcome | null, redraw: () => {} };
 
 async function start(id: string) {
   run.busy = true;
   run.lines = [];
+  run.outcome = null;
   const log = (line: Line & { bad?: boolean }) => {
     run.lines = [...run.lines, line];
     run.redraw();
   };
   try {
-    await playRound(id, log);
+    run.outcome = await playRound(id, log);
   } catch (err) {
     log({ text: err instanceof UserError ? err.message : explain(err), hash: (err as UserError).hash, bad: true });
   }
@@ -42,17 +45,31 @@ export function Try() {
     <>
       <div className="intro">
         <h1>Play a whole round.</h1>
-        <p>Your browser plays five people on testnet. No wallet and no sign-up. It takes four to six minutes, so keep this tab open.</p>
+        <p>Your browser plays five people on testnet. No wallet and no sign-up. It takes four to ten minutes, so keep this tab open.</p>
+        <p>
+          Short on time? <Link to="/replay">Watch a finished round</Link> instead.
+        </p>
       </div>
       {!DEPLOYMENT ? (
         <p className="bad">{LOAD_ERROR}</p>
       ) : (
         <>
+          {run.outcome && (
+            <section className="outcome" aria-labelledby="out-h">
+              <h2 id="out-h">
+                {money(run.outcome.sold).replace('.00', '')} euros sold for {money(run.outcome.got)} USDC
+              </h2>
+              <p>
+                Everyone who traded in this round got {price(run.outcome.price)}. The order that was never opened lost its bond of {money(run.outcome.bondLost)} USDC.{' '}
+                <TxLink hash={run.outcome.hash} />
+              </p>
+            </section>
+          )}
           <section className="panel" aria-labelledby="run-h">
             <h2 id="run-h">The round</h2>
             <p className="muted">
               This runs on a <ContractLink id={DEPLOYMENT.short}>copy of the auction with short rounds</ContractLink>. The euro is TESTEUR, our
-              own test asset; the dollar is Circle's testnet USDC. A bond is 1% of the sealed size. After quiet rounds the price window and the bond grow, so
+              own test asset; the dollar is Circle's testnet USDC. A bond is 1% of the sealed size. After quiet rounds the allowed price range and the bond get bigger, so
               your browser first trades 1,000 euros between two orders of its own to bring them back. That adds up to four minutes.
             </p>
             <button

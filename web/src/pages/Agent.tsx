@@ -3,8 +3,10 @@ import { Clock } from '../components/Clock.tsx';
 import { ContractLink, TxLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR, MANDATE_RUN } from '../config.ts';
 import { misbehave, open, readMandate, run, sell } from '../lib/agent.ts';
+import { errorCode } from '../lib/errors.ts';
 import { money, price } from '../lib/format.ts';
 import { useLive } from '../lib/live.ts';
+import { REFUSALS } from '../lib/mandate.ts';
 
 const MISBEHAVE = [
   ['cap', 'Sell 100.01 euros'],
@@ -139,7 +141,7 @@ export function Agent() {
                 {MANDATE_RUN.steps.map((s) => (
                   <li key={s.step}>
                     {sentence(shorten(s.step))}.{' '}
-                    {s.refused && <>Refused by the mandate, {s.refused}.</>}
+                    {s.refused && <>Refused by the mandate. {REFUSALS[errorCode(s.refused)][1]}</>}
                     {s.failed_tx && (
                       <>
                         Failed on the ledger, as it must. <TxLink hash={s.failed_tx} />

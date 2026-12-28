@@ -28,7 +28,7 @@ export function HowItWorks() {
         </div>
         <div>
           <h2>Sealed order</h2>
-          <p>The chain holds a hash and a bond of 1% in a normal round. Open it in time and the bond comes back.</p>
+          <p>The public sees a fingerprint of your order and a 1% deposit, the bond. Open the order in time and the bond comes back.</p>
         </div>
         <div>
           <h2>Limit</h2>

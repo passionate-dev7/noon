@@ -28,7 +28,7 @@ export function LastRound({ daily, shortRounds }: { daily: string; shortRounds: 
         <p className="muted">No round traded in the last week. <Link to="/try">Run one now.</Link></p>
       ) : (
         <>
-          <p className="loss">
+          <p className="loss paid">
             <strong>{price(round.result.price)}</strong> USDC per euro for everyone. {money(round.result.matched)} euros traded in round{' '}
             {String(round.round)} of the{' '}
             <ContractLink id={round.id}>{round.id === daily ? 'daily auction' : 'short-round auction'}</ContractLink>.{' '}

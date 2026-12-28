@@ -99,9 +99,9 @@ export function Depth() {
               <dd>{money(reading.split.out)} USDC</dd>
               <dt>Split</dt>
               <dd>
-                {(reading.split.pathSteps * 100) / STEPS}% path payment, {((STEPS - reading.split.pathSteps) * 100) / STEPS}% Aquarius
+                {(reading.split.pathSteps * 100) / STEPS}% on Stellar’s exchange and pools, {((STEPS - reading.split.pathSteps) * 100) / STEPS}% on Aquarius
               </dd>
-              <dt>Stellar DEX and pools (path payment) alone</dt>
+              <dt>Stellar’s exchange and pools alone</dt>
               <dd>{venue(reading.path, reading.size, reading.probeOut)}</dd>
               <dt>Aquarius alone</dt>
               <dd>{venue(reading.aqua, reading.size, reading.probeOut)}</dd>
@@ -111,7 +111,7 @@ export function Depth() {
               </dd>
             </dl>
             <p className="muted small">
-              Loss is measured against the rate a 100 EURC order gets at the same moment. This live reading asks path payments and Aquarius; run/depth.mjs in the repository also reads Soroswap and Phoenix.
+              The loss is compared with what a 100 euro sale gets at the same moment. This live reading asks Stellar’s exchange and pools, and Aquarius; run/depth.mjs in the repository also reads Soroswap and Phoenix.
             </p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => void load(size)}>

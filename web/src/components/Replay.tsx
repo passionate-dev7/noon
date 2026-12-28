@@ -12,6 +12,7 @@ const HOLD_MS = 2600;
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const exact = (v: bigint) => (Number(v) / 1e7).toFixed(7);
 const euros = (v: bigint) => money(v).replace(/\.00$/, '');
+const below = (bps: number) => `${bps / 100}% below the reference price`;
 
 /** The recorded large sale played on the book: sealed, opened, three bids, one price. */
 export function Replay({ run }: { run: SizeRun }) {
@@ -40,22 +41,22 @@ export function Replay({ run }: { run: SizeRun }) {
   const place = (tick: number) => `${((tick - low) / (52 - low)) * 100}%`;
   const maker = (i: number) => `Maker ${'ABC'[i]}`;
   const steps = [
-    { name: 'Sealed', says: `hash and ${money(r.bond)} USDC bond`, tx: r.sealTx },
+    { name: 'Sealed', says: `${money(r.bond)} USDC bond`, tx: r.sealTx },
     { name: 'Cutoff', says: `${euros(r.sold)} euros appear`, tx: r.seller.tx },
-    ...r.bids.map((b, i) => ({ name: maker(i), says: `${euros(b.amount)} at ${b.under} bp under`, tx: b.tx })),
+    ...r.bids.map((b, i) => ({ name: maker(i), says: `${euros(b.amount)} at ${b.under / 100}% below`, tx: b.tx })),
     { name: 'One price', says: exact(r.price), tx: r.clearTx },
   ];
   const telling = [
-    `The sale is sealed. The public book is empty: the chain holds a hash and a bond of ${money(r.bond)} USDC.`,
-    `Ordering closes and the sale opens: ${euros(r.sold)} euros, at no less than ${r.seller.under} bp under the reference.`,
-    ...r.bids.map((b, i) => `${maker(i)} bids for ${euros(b.amount)} euros at ${b.under} bp under.`),
+    `The sale is sealed. The public book is empty. The public sees a fingerprint of the order and a bond of ${money(r.bond)} USDC.`,
+    `Ordering closes and the sale opens: ${euros(r.sold)} euros, at worst ${below(r.seller.under)}.`,
+    ...r.bids.map((b, i) => `${maker(i)} bids for ${euros(b.amount)} euros at ${below(b.under)}.`),
     `The round clears. All ${euros(r.sold)} euros trade at one price.`,
   ];
 
   return (
     <section className="replay" aria-labelledby="replay-h">
       <div className="replay-head">
-        <h1 id="replay-h">{euros(r.sold)} euros, sold in one round</h1>
+        <h1 id="replay-h">{euros(r.sold)} euros sold for {Math.round(Number(r.got) / 1e7).toLocaleString('en-US')} USDC</h1>
         <div className="actions">
           <button type="button" className="btn" disabled={stage === LAST} onClick={() => setPlaying(!playing)}>
             {playing ? 'Pause' : 'Play'}
@@ -73,7 +74,7 @@ export function Replay({ run }: { run: SizeRun }) {
         </div>
       </div>
       <p className="ours">
-        A replay of our testnet round. Every account in it is ours, and we chose the bids. Recorded{' '}
+        One price for everyone: {price(r.price)}. A replay of our testnet round. Every account in it is ours, and we chose the bids. Recorded{' '}
         {run.run_at.slice(0, 10)}, on <ContractLink id={run.auction}>its own auction</ContractLink>.
       </p>
       <ol className="stages">
@@ -109,7 +110,7 @@ export function Replay({ run }: { run: SizeRun }) {
             <ul>
               <li>Nobody is filled worse than their own limit.</li>
               <li>Everyone who trades gets one price.</li>
-              <li>A sealed order's side, size and limit stay hidden until ordering closes. Its bond shows only a ceiling on the size.</li>
+              <li>A sealed order's side, size and limit stay hidden until ordering closes. Its bond only shows how big the order could be at most.</li>
             </ul>
           </div>
         </div>

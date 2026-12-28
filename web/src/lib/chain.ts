@@ -11,7 +11,7 @@ import {
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
-import { FRIENDBOT, HORIZON_TESTNET, PASSPHRASE, RPC_URL } from '../config.ts';
+import { FRIENDBOT, PASSPHRASE, RPC_URL } from '../config.ts';
 import { toDecimal } from './depth.ts';
 import { UserError, explain } from './errors.ts';
 
@@ -161,39 +161,18 @@ export function trust(signer: Signer, assets: Asset[], progress?: Progress) {
   return postTx(signer, assets.map((asset) => Operation.changeTrust({ asset })), false, progress);
 }
 
-/** XLM needed on the testnet DEX to receive `amount` of an asset, with the route. */
-async function quoteBuy(asset: Asset, amount: string) {
-  const q = new URLSearchParams({
-    source_assets: 'native',
-    destination_asset_type: asset.getCode().length > 4 ? 'credit_alphanum12' : 'credit_alphanum4',
-    destination_asset_code: asset.getCode(),
-    destination_asset_issuer: asset.getIssuer()!,
-    destination_amount: amount,
-  });
-  const { status, body } = await readJson(`${HORIZON_TESTNET}/paths/strict-receive?${q}`);
-  const best = body?._embedded?.records?.[0];
-  if (status !== 200 || !best)
-    throw new UserError(`The testnet DEX has no offers for ${amount} ${asset.getCode()} right now.`);
-  return {
-    xlm: Number(best.source_amount),
-    path: (best.path as { asset_type: string; asset_code: string; asset_issuer: string }[]).map((p) =>
-      p.asset_type === 'native' ? Asset.native() : new Asset(p.asset_code, p.asset_issuer),
-    ),
-  };
-}
+// Test USDC costs about 0.63 XLM and TESTEUR 0.1. The cap stands in for a quote, so funding needs no pathfinder.
+const MAX_XLM = 2;
 
-export async function buyWithXlm(signer: Signer, wants: { asset: Asset; amount: string }[], progress?: Progress) {
-  const ops = await Promise.all(
-    wants.map(async ({ asset, amount }) => {
-      const q = await quoteBuy(asset, amount);
-      return Operation.pathPaymentStrictReceive({
-        sendAsset: Asset.native(),
-        sendMax: (q.xlm * 1.05).toFixed(7),
-        destination: signer.address,
-        destAsset: asset,
-        destAmount: amount,
-        path: q.path,
-      });
+export function buyWithXlm(signer: Signer, wants: { asset: Asset; amount: string }[], progress?: Progress) {
+  const ops = wants.map(({ asset, amount }) =>
+    Operation.pathPaymentStrictReceive({
+      sendAsset: Asset.native(),
+      sendMax: (Number(amount) * MAX_XLM).toFixed(7),
+      destination: signer.address,
+      destAsset: asset,
+      destAmount: amount,
+      path: [],
     }),
   );
   return postTx(signer, ops, false, progress);

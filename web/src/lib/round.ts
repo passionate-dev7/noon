@@ -3,12 +3,14 @@ import { Keypair } from '@stellar/stellar-sdk';
 import * as a from './auction.ts';
 import { balance, buyWithXlm, friendbot, keypairSigner, sellBack, trust, type Signer } from './chain.ts';
 import { UNIT, toDecimal } from './depth.ts';
-import { CODES, UserError, errorCode } from './errors.ts';
+import { UserError, errorCode } from './errors.ts';
 import { money, percent, price } from './format.ts';
+import { paid } from './book.ts';
 import { bondFor, sealHash, type Hidden } from './seal.ts';
 
 export type Line = { text: string; hash?: string };
 export type Log = (line: Line) => void;
+export type Outcome = { sold: bigint; got: bigint; price: bigint; bondLost: bigint; hash: string };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (unix: number) => sleep(Math.max(0, unix * 1000 - Date.now()));
@@ -27,18 +29,17 @@ export const PLAYERS = [
 const RESET = 1000n;
 
 /** Asks the contract to run a call that must fail, and reports which error it answers. */
-async function refused(label: string, call: () => Promise<unknown>, expect: number, log: Log) {
+async function refused(label: string, call: () => Promise<unknown>, expect: number) {
   try {
     await call();
   } catch (err) {
     if (errorCode(err) !== expect) throw err;
-    log({ text: `Refused, as it must be: ${label} (${CODES[expect][0]}, simulated).` });
-    return;
+    return label;
   }
   throw new UserError(`The contract accepted a call it should refuse: ${label}.`);
 }
 
-export async function playRound(id: string, log: Log) {
+export async function playRound(id: string, log: Log): Promise<Outcome> {
   const config = await a.config(id);
   if (config.reveal_secs === 0n) throw new UserError('This auction has no reveal window, so it takes no sealed orders.');
   const { base, quote } = await a.assets(config);
@@ -77,11 +78,11 @@ export async function playRound(id: string, log: Log) {
     return m;
   };
   const need = Math.min(35, Number(config.order_secs) * 0.6);
-  const ids: { signer: Signer; order: bigint }[] = [];
+  const ids: { signer: Signer; order: bigint; side: number }[] = [];
   let m = await openRound(need);
   if (m.tick_bps > config.tick_bps) {
     log({
-      text: `Recent rounds were quiet, so the price window is wide and a bond would be ${m.tick_bps}% of the size. A sixth account trades ${RESET.toLocaleString('en-US')} euros with itself first, which brings the bond back to ${config.tick_bps}%. Up to four minutes more.`,
+      text: `Recent rounds were quiet, so the allowed price range is wider and a bond would be ${m.tick_bps}% of the size. A sixth account trades ${RESET.toLocaleString('en-US')} euros with itself first, which brings the bond back to ${config.tick_bps}%. Up to four minutes more.`,
     });
     const opener = keypairSigner(Keypair.random().secret(), 'Opener');
     players.push(opener);
@@ -97,7 +98,7 @@ export async function playRound(id: string, log: Log) {
     if (m.tick_bps > config.tick_bps) {
       for (const side of [a.SELL, a.BUY]) {
         const sent = await a.placeOrder(opener, id, side, RESET * UNIT, m.reference);
-        ids.push({ signer: opener, order: sent.value as bigint });
+        ids.push({ signer: opener, order: sent.value as bigint, side });
         log({ text: `Opener ${side === a.SELL ? 'sells' : 'buys'} ${money(RESET * UNIT)} euros at the reference of ${price(m.reference)}.`, hash: sent.hash });
       }
       await until(Number(m.round_ends_at) + 3);
@@ -110,7 +111,7 @@ export async function playRound(id: string, log: Log) {
   const send = async (signer: Signer, side: number, amount: bigint, bps: number) => {
     const limit = limitAt(bps);
     const sent = await a.placeOrder(signer, id, side, amount, limit);
-    ids.push({ signer, order: sent.value as bigint });
+    ids.push({ signer, order: sent.value as bigint, side });
     log({ text: `${signer.name} ${side === a.SELL ? 'sells' : 'buys'} ${money(amount)} euros, limit ${price(limit)}.`, hash: sent.hash });
   };
   // the chain gets a hash and a bond; the trader keeps what it needs to open the order
@@ -131,7 +132,7 @@ export async function playRound(id: string, log: Log) {
   ]);
   const seen = await a.imbalance(id, round);
   log({
-    text: `The public book shows ${money(seen.buy_left)} euros wanted and ${money(seen.sell_left)} euros offered. The 1,000 euro sale is not in it: the contract holds only its hash.`,
+    text: `The public book shows ${money(seen.buy_left)} euros wanted and ${money(seen.sell_left)} euros offered. The 1,000 euro sale is not in it: the public sees only its fingerprint and its bond.`,
   });
 
   await until(Number(m.order_ends_at) + 3);
@@ -142,7 +143,7 @@ export async function playRound(id: string, log: Log) {
   }
   const before = (await balance(config.quote, treasurer.address)) ?? 0n;
   const opened = await a.reveal(treasurer, id, sold.order, sold.hidden);
-  ids.push({ signer: treasurer, order: sold.order });
+  ids.push({ signer: treasurer, order: sold.order, side: sold.hidden.side });
   const back = ((await balance(config.quote, treasurer.address)) ?? 0n) - before;
   if (back !== sold.bond) throw new UserError(`The Treasurer's bond did not come back in full: ${money(back)} of ${money(sold.bond)} USDC.`, opened.hash);
   log({
@@ -166,13 +167,9 @@ export async function playRound(id: string, log: Log) {
   await until(Number(m.imbalance_ends_at) + 6);
   // only meaningful before the next round opens; short rounds leave a few seconds for it
   const after = await a.market(id);
+  const no: string[] = [];
   if (after.round === round && after.phase === a.CLEAR)
-    await refused(
-      'an order after the cutoff',
-      () => a.simulateOrder(id, treasurer.address, a.SELL, UNIT, a.priceAt(m, 0)),
-      5,
-      log,
-    );
+    no.push(await refused('an order after the cutoff', () => a.simulateOrder(id, treasurer.address, a.SELL, UNIT, a.priceAt(m, 0)), 5));
   try {
     const sent = await a.clear(treasurer, id, round);
     log({ text: `Round ${round} cleared.`, hash: sent.hash });
@@ -187,22 +184,23 @@ export async function playRound(id: string, log: Log) {
     text: `One price for everyone: ${price(result.price)} USDC per euro, ${money(result.matched)} euros traded, ${off} from the reference of ${price(result.reference)}.`,
   });
 
-  await refused('clearing the same round twice', () => a.simulateClear(id, round), 9, log);
-  await refused('a late reveal by the Walker', () => a.simulateReveal(id, walker.address, walked.order, walked.hidden), 5, log);
+  no.push(await refused('clearing the same round twice', () => a.simulateClear(id, round), 9));
+  no.push(await refused('opening the Walker’s order too late', () => a.simulateReveal(id, walker.address, walked.order, walked.hidden), 5));
+  log({ text: `Your browser also asked for things the rules forbid, and the contract refused each one: ${no.join(', ')}.` });
   const kept = await a.getSealed(id, walker.address, walked.order);
   if (!kept) throw new UserError("The Walker's bond left the contract, but nobody could collect it.");
   log({ text: `The Walker never opened its order, so its bond of ${money(kept.bond)} USDC stays in the contract.` });
 
-  for (const { signer, order } of ids) {
+  let outcome: Outcome | undefined;
+  for (const { signer, order, side } of ids) {
     const sent = await a.claim(signer, id, order);
     const p = sent.value as a.Payout;
-    log({
-      text: `${signer.name} traded ${money(p.filled)} euros and received ${money(p.base)} ${base.getCode()} and ${money(p.quote)} ${quote.getCode()}.`,
-      hash: sent.hash,
-    });
+    log({ text: `${signer.name} ${paid(side, p)}`, hash: sent.hash });
+    if (signer === treasurer) outcome = { sold: p.filled, got: p.quote, price: result.price, bondLost: kept.bond, hash: sent.hash };
   }
   // testnet dollars are scarce, so hand them back for the next visitor
   await Promise.all(players.map((s) => sellBack(s, config.quote, quote)));
   log({ text: 'The test dollars are sold back for XLM, ready for the next visitor.' });
   log({ text: 'Done. Every order was paid from the contract at the same price.' });
+  return outcome!;
 }
