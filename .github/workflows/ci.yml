@@ -1,4 +1,5 @@
-name: CI
+name: noon
+
 on:
   push:
   pull_request:
@@ -7,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  contract:
+  auction:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -17,7 +18,7 @@ jobs:
       - run: cargo test --locked
       - run: stellar contract build
 
-  web:
+  client:
     runs-on: ubuntu-latest
     defaults:
       run:

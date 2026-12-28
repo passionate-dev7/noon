@@ -4,7 +4,7 @@
 // deployments/measure.json. Accounts are made for the run; their keys stay in
 // memory. Takes about ten minutes.
 //
-//   cd web && npm install && cd .. && node scripts/measure.mjs
+//   cd web && npm install && cd .. && node run/measure.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 

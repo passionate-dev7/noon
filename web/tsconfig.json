@@ -1,24 +1,16 @@
 {
+  "include": ["src"],
   "compilerOptions": {
+    "jsx": "react-jsx",
     "target": "ES2022",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "jsx": "react-jsx",
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,
     "allowImportingTsExtensions": true,
-    "types": [
-      "vite/client"
-    ]
-  },
-  "include": [
-    "src"
-  ]
+    "types": ["vite/client"]
+  }
 }

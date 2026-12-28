@@ -2,8 +2,8 @@
 # Testnet only, with accounts and test assets made here.
 #   1  two traders prepare an order at the same time, then both send it. Do both land?
 #   2  a buyer without a trustline for the base token is filled. Is the claim lost?
-# Usage: audit/testnet/orders.sh WASM [noid]    noid: order() has no id argument (commit 3905452)
-# Keys go to the gitignored audit/testnet/.stellar folder.
+# Usage: notes/testnet/orders.sh WASM [noid]    noid: order() has no id argument (commit 3905452)
+# Keys go to the gitignored notes/testnet/.stellar folder.
 set -euo pipefail
 WASM=$1
 OLD=${2:-}

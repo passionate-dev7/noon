@@ -1,5 +1,5 @@
 //! Noon: a two phase call auction between a base and a quote token.
-//! The interface, the clearing rule and the rounding rule are in contracts/INTERFACE.md.
+//! The interface, the clearing rule and the rounding rule are in contracts/CALLS.md.
 #![no_std]
 // The constructor takes the seven settings the spec names.
 #![allow(clippy::too_many_arguments)]

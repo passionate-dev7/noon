@@ -1,6 +1,6 @@
 # Noon auction: adversarial audit
 
-Scope: `contracts/auction`. The web app and scripts were not audited. Everything outside `audit/` was read only.
+Scope: `contracts/auction`. The web app and scripts were not audited. Everything outside `notes/` was read only.
 Start: commit 3905452 (lib.rs sha256 90ae19ee). Final: commit e279984 (lib.rs sha256 b75a7fd0, Wasm 4e20fbbb). Both testnet auctions in `deployments/testnet.json` run that Wasm, checked with `stellar contract fetch`.
 
 | id | severity | what | at e279984 |
@@ -19,8 +19,8 @@ No way was found to take another trader's funds, to be paid twice, or to make th
 ## How to run
 
 ```
-cd audit/poc && ./sync.sh && cargo test                                      # current contract, 31 green
-cd audit/poc && SRC=../versions/23c4d170.rs ./sync.sh && cargo test f0       # first rules, findings red
+cd notes/poc && ./sync.sh && cargo test                                      # current contract, 31 green
+cd notes/poc && SRC=../versions/23c4d170.rs ./sync.sh && cargo test f0       # first rules, findings red
 ```
 
 - `findings.rs`: each test states the safe property, red means open. `sound.rs`: attacks that failed. `measured.rs`: what still works, green means still there.
@@ -75,7 +75,7 @@ Line numbers below refer to 3905452 unless another version is named. The example
 - Tests: three named `f03_...`.
 - Fix, tested: trades below 1,000 coins do not move the reference or reset the tick, and the reference stops at 10,000.
 - **Still open:** 1,000 coins a round do the same, except for the collapse. Test: `measured_a_thousand_coins_a_round_walk_the_reference`. Anyone can walk it back the same way.
-- INTERFACE.md says the window "widens again". It does not while the attacker keeps trading 1,000 a round. Correct that line, and add the 2% self-trade from F-02.
+- CALLS.md says the window "widens again". It does not while the attacker keeps trading 1,000 a round. Correct that line, and add the 2% self-trade from F-02.
 
 ### F-04 Medium: a far bid lets a late seller pass the treasurer
 - Where: lib.rs:307, any unfilled bid opens IMBALANCE to sellers.

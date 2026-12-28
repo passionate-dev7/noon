@@ -47,7 +47,7 @@ export function withTimeout<T>(p: Promise<T>, ms = 20_000): Promise<T> {
   });
 }
 
-async function fetchJson(url: string, ms = 20_000): Promise<{ status: number; body: any }> {
+async function readJson(url: string, ms = 20_000): Promise<{ status: number; body: any }> {
   const res = await fetch(url, { signal: AbortSignal.timeout(ms) });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
@@ -76,7 +76,7 @@ export type Progress = (stage: 'preparing' | 'signing' | 'pending', hash?: strin
 const FEE = '1000000';
 
 /** Builds, signs, submits and waits for a final state. Resolves only on SUCCESS. */
-async function submit(
+async function postTx(
   signer: Signer,
   ops: xdr.Operation[],
   soroban: boolean,
@@ -106,7 +106,7 @@ async function submit(
     }
     if (sent.status === 'TRY_AGAIN_LATER') throw new UserError('The network is busy. Nothing was sent. Try again.');
     progress?.('pending', hash);
-    return { hash, value: await settle(hash) };
+    return { hash, value: await waitLedger(hash) };
   } catch (err) {
     if (err instanceof UserError) {
       err.hash ??= hash;
@@ -117,7 +117,7 @@ async function submit(
 }
 
 /** Polls until the transaction is final. A pending transaction is never reported as success. */
-async function settle(hash: string): Promise<unknown> {
+async function waitLedger(hash: string): Promise<unknown> {
   const deadline = Date.now() + 90_000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 1500));
@@ -150,12 +150,12 @@ export function invoke(
   progress?: Progress,
 ) {
   const op = Operation.invokeContractFunction({ contract, function: fn, args });
-  return submit(signer, [op], true, progress);
+  return postTx(signer, [op], true, progress);
 }
 
 /** Trustlines for every asset in one transaction. */
 export function trust(signer: Signer, assets: Asset[], progress?: Progress) {
-  return submit(signer, assets.map((asset) => Operation.changeTrust({ asset })), false, progress);
+  return postTx(signer, assets.map((asset) => Operation.changeTrust({ asset })), false, progress);
 }
 
 /** XLM needed on the testnet DEX to receive `amount` of an asset, with the route. */
@@ -167,7 +167,7 @@ async function quoteBuy(asset: Asset, amount: string) {
     destination_asset_issuer: asset.getIssuer()!,
     destination_amount: amount,
   });
-  const { status, body } = await fetchJson(`${HORIZON_TESTNET}/paths/strict-receive?${q}`);
+  const { status, body } = await readJson(`${HORIZON_TESTNET}/paths/strict-receive?${q}`);
   const best = body?._embedded?.records?.[0];
   if (status !== 200 || !best)
     throw new UserError(`The testnet DEX has no offers for ${amount} ${asset.getCode()} right now.`);
@@ -193,7 +193,7 @@ export async function buyWithXlm(signer: Signer, wants: { asset: Asset; amount: 
       });
     }),
   );
-  return submit(signer, ops, false, progress);
+  return postTx(signer, ops, false, progress);
 }
 /** Sells an asset on the testnet exchange at any price: the point is to hand test money back. */
 export function sellForXlm(signer: Signer, asset: Asset, amount: string) {
@@ -204,7 +204,7 @@ export function sellForXlm(signer: Signer, asset: Asset, amount: string) {
     destAsset: Asset.native(),
     destMin: '0.0000001',
   });
-  return submit(signer, [op], false);
+  return postTx(signer, [op], false);
 }
 
 // asked over RPC: a Horizon 404 for a new account would show up as a console error
@@ -220,9 +220,9 @@ export async function accountExists(address: string): Promise<boolean> {
 
 export async function friendbot(address: string): Promise<string | null> {
   if (await accountExists(address)) return null;
-  const { status, body } = await fetchJson(`${FRIENDBOT}?addr=${address}`, 45_000);
+  const { status, body } = await readJson(`${FRIENDBOT}?addr=${address}`, 45_000);
   if (status === 200 && body?.hash) {
-    await settle(body.hash);
+    await waitLedger(body.hash);
     return body.hash;
   }
   if (await accountExists(address)) return null;

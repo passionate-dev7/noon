@@ -26,11 +26,11 @@ The auction started at the mainnet rate read minutes before, 1.0665850 USDC per 
 
 **Every account in this round is ours, the seller and all three makers, and we chose the bids.** It shows the mechanism at this size, not that makers will come.
 
-The mainnet quotes are in [deployments/depth/depth-100000-66224773.json](deployments/depth/depth-100000-66224773.json), and `node scripts/verify.mjs` recomputes the price and each fill from the chain.
+The mainnet quotes are in [deployments/depth/depth-100000-66224773.json](deployments/depth/depth-100000-66224773.json), and `node run/verify.mjs` recomputes the price and each fill from the chain.
 
 ## Why size hurts today
 
-Selling 100,000 EURC for USDC on Stellar mainnet lost between 5.97% and 7.22% in our readings on 2026-12-27, using the best split we found across the Stellar order book and Aquarius. Soroswap and Phoenix, read in the later runs, did not improve it. Selling 1,000 lost almost nothing, so size is the problem. The raw responses are in `deployments/depth/` and `web/evidence/`. Rerun the reading with `cd web && npm ci && cd .. && node scripts/depth.mjs 100000`.
+Selling 100,000 EURC for USDC on Stellar mainnet lost between 5.97% and 7.22% in our readings on 2026-12-27, using the best split we found across the Stellar order book and Aquarius. Soroswap and Phoenix, read in the later runs, did not improve it. Selling 1,000 lost almost nothing, so size is the problem. The raw responses are in `deployments/depth/` and `web/evidence/`. Rerun the reading with `cd web && npm ci && cd .. && node run/depth.mjs 100000`.
 
 ## A round, start to finish
 
@@ -46,7 +46,7 @@ There is no price oracle, no admin key, no upgrade path and no fee. Rounds follo
 - **The trader:** the treasurer of a payment company or a fund holder with euros on Stellar who owes dollars.
 - **The maker:** a firm that would rather quote one known size once a day than keep money in a pool all day.
 
-## Live on Stellar testnet
+## Testnet contracts
 
 | Contract | Address |
 |---|---|
@@ -55,13 +55,13 @@ There is no price oracle, no admin key, no upgrade path and no fee. Rounds follo
 
 A smaller round with the refused orders (a late order, a reused id, a limit outside the window) is recorded under `demo_run` in [deployments/testnet.json](deployments/testnet.json).
 
-## Run it yourself
+## Commands
 
 You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl` and GNU `timeout`.
 
-- **Whole round on testnet with fresh accounts:** `scripts/demo.sh`
-- **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && scripts/demo.sh size`. It rewrites `size_run` in your copy of the record.
-- **Check the recorded deployment, without keys:** `stellar contract build && node scripts/verify.mjs`
+- **Whole round on testnet with fresh accounts:** `run/demo.sh`
+- **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
+- **Check the recorded deployment, without keys:** `stellar contract build && node run/verify.mjs`
 - **Tests:** `cargo test`
 - **Web app:** `cd web && npm ci && npm run dev`, then open **Try it**. You play two traders and two makers with throwaway accounts.
 
@@ -69,11 +69,11 @@ You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl` and
 
 - Orders are public, so others can see the imbalance before the price is set.
 - A match away from the reference price is not final. A seller matched 20 bp under it can buy from themself at the reference after the cutoff, and the matched buyer then gets nothing.
-- Someone can trade with themselves to nudge the price or the next day's starting point. In our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated self-trades can shift the starting point further. You never trade beyond your own limit, so set one. Details are in [audit/FINDINGS.md](audit/FINDINGS.md).
+- Someone can trade with themselves to nudge the price or the next day's starting point. In our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated self-trades can shift the starting point further. You never trade beyond your own limit, so set one. Details are in [notes/FINDINGS.md](notes/FINDINGS.md).
 
-## What is real and what is a test asset
+## TESTEUR and mainnet quotes
 
 - The mainnet loss figures are live mainnet readings.
 - The euro in the auction is `TESTEUR`, **our own test token, not Circle's EURC.** The dollar is Circle's testnet USDC.
 - No market maker or treasurer has used Noon or agreed to.
-- Noon runs on testnet. The review in `audit/` is our own work, not a third-party audit.
+- Noon runs on testnet. The review in `notes/` is our own work, not a third-party audit.

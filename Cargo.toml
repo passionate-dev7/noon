@@ -5,6 +5,7 @@ members = ["contracts/auction"]
 [workspace.dependencies]
 soroban-sdk = "=30.0.0"
 
+# release wasm for the auction
 [profile.release]
 opt-level = "z"
 overflow-checks = true

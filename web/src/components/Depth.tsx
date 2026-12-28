@@ -110,7 +110,7 @@ export function Depth() {
               </dd>
             </dl>
             <p className="muted small">
-              Loss is measured against the rate a 100 EURC order gets at the same moment. This live reading asks path payments and Aquarius; scripts/depth.mjs in the repository also reads Soroswap and Phoenix.
+              Loss is measured against the rate a 100 EURC order gets at the same moment. This live reading asks path payments and Aquarius; run/depth.mjs in the repository also reads Soroswap and Phoenix.
             </p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => void load(size)}>

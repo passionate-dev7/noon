@@ -3,7 +3,7 @@
 // of them. Read only: Soroban calls are simulated, nothing is signed or sent.
 // Every request and raw response is saved under deployments/depth/.
 //
-//   cd web && npm install && cd .. && node scripts/depth.mjs [whole EURC, default 100000]
+//   cd web && npm install && cd .. && node run/depth.mjs [whole EURC, default 100000]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PROBE, STEPS, UNIT, fromDecimal, lossAgainst, readDepth, toDecimal } from "../web/src/lib/depth.ts";

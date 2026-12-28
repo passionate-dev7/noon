@@ -71,7 +71,7 @@ function scVal(base64) {
 const stroops = (s) => BigInt(s.replace(".", ""));
 const ceil = (a, b) => (a + b - 1n) / b;
 
-/** The clearing rule, written again from contracts/INTERFACE.md. */
+/** The clearing rule, written again from contracts/CALLS.md. */
 function clear(orders, reference) {
   const price = (k) => reference + (reference * BigInt(k)) / 10_000n;
   const sum = (list) => list.reduce((t, o) => t + o.amount, 0n);
@@ -304,7 +304,7 @@ async function main() {
     offers._embedded.records.some((o) => o.selling.asset_code === record.base.code && o.buying.asset_type === "native"),
     "TESTEUR is still on sale for XLM, so a visitor can get it",
   );
-  console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
+  console.log(failed ? `\n${failed} check(s) failed` : "\nthe recorded round matches");
   process.exit(failed ? 1 : 0);
 }
 

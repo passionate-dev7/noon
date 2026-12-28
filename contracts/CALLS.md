@@ -4,7 +4,7 @@ Source of truth for the web and script lanes. Soroban, soroban-sdk 30.0.0. Amoun
 
 A **price** is quote units per one base coin, scaled by `SCALE = 10_000_000`. 11_700_000 means 1.17 USDC per euro. **base** is the euro, **quote** is USDC.
 
-## Differences from SPEC.md
+## Differences from BOOK.md
 
 1. `order` takes an absolute `limit_price`, not `limit_tick`. A tick is relative to the round's reference, which changes between rounds, so a signed tick landing one round late would mean a different price. The contract snaps the price to the tick grid in the trader's favour.
 2. The caller picks the order id, stored under (owner, id). With a shared counter, two orders simulated at the same time named the same storage key and the second failed outside its footprint.

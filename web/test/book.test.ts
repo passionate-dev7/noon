@@ -10,7 +10,7 @@ test('orders add up per tick and side, cancelled ones drop out, high price first
   ]);
 });
 
-test('the meeting price follows the worked example in contracts/INTERFACE.md', () => {
+test('the meeting price follows the worked example in contracts/CALLS.md', () => {
   const l = (k: number, offered: bigint, wanted: bigint) => ({ tick: k + 50, offered, wanted });
   const start = [l(10, 0n, 30_000n), l(-20, 100_000n, 0n)];
   assert.deepEqual(meet(start), { tick: 50, matched: 30_000n, offeredLeft: 70_000n, wantedLeft: 0n });

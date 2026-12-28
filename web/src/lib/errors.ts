@@ -7,7 +7,7 @@ export class UserError extends Error {
   }
 }
 
-/** Contract error codes, from contracts/INTERFACE.md. */
+/** Contract error codes, from contracts/CALLS.md. */
 export const CODES: Record<number, [name: string, text: string]> = {
   1: ['BadConfig', 'The contract was set up with bad settings.'],
   2: ['BadAmount', 'The amount is out of range. The smallest order is 1 euro.'],

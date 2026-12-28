@@ -1,3 +1,4 @@
+# matches the workspace compiler pin
 [toolchain]
 channel = "1.101.0"
 targets = ["wasm32v1-none"]

@@ -1,3 +1,4 @@
+# build output and local secrets
 target/
 node_modules/
 dist/

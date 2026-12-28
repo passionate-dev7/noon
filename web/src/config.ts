@@ -6,7 +6,7 @@ export const HORIZON_TESTNET = 'https://horizon-testnet.stellar.org';
 export const FRIENDBOT = 'https://friendbot.stellar.org';
 export const EXPLORER = 'https://stellar.expert/explorer/testnet';
 
-/** The 100,000 euro round that scripts/size.sh ran, as recorded and checked by scripts/verify.mjs. */
+/** The 100,000 euro round that run/size.sh ran, as recorded and checked by run/verify.mjs. */
 export type SizeRun = {
   auction: string;
   run_at: string;
