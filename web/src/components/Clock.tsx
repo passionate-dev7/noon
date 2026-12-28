@@ -25,16 +25,16 @@ export function Clock({ market, periodSecs }: { market: Market; periodSecs: bigi
   // the dial empties towards the cutoff
   const share = Math.min(1, Math.max(0, left / Number(periodSecs)));
   return (
-    <div className="clock">
-      <svg viewBox="0 0 40 40" aria-hidden="true">
-        <circle cx="20" cy="20" r="16" />
-        <circle cx="20" cy="20" r="16" className="left" pathLength="1" strokeDasharray={`${share} 1`} transform="rotate(-90 20 20)" />
+    <div className="flex items-center gap-4">
+      <svg viewBox="0 0 40 40" aria-hidden="true" className="size-14 shrink-0">
+        <circle cx="20" cy="20" r="16" fill="none" strokeWidth="3" className="stroke-border" />
+        <circle cx="20" cy="20" r="16" fill="none" strokeWidth="3" strokeLinecap="round" className="stroke-foreground" pathLength="1" strokeDasharray={`${share} 1`} transform="rotate(-90 20 20)" />
       </svg>
-      <div>
-        <p className="time">
-          {left > 0 ? duration(left) : 'now'} <span>{label}</span>
+      <div className="min-w-0">
+        <p className="text-[17px] font-semibold tabular-nums">
+          {left > 0 ? duration(left) : 'now'} <span className="text-[15px] font-normal text-muted-foreground">{label}</span>
         </p>
-        <p className="muted small">
+        <p className="text-sm text-muted-foreground">
           Round {String(market.round)}. {next} Cutoff {utc(end)}.
         </p>
       </div>

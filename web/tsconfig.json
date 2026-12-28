@@ -7,6 +7,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "paths": { "@/*": ["./src/*"] },
     "noEmit": true,
     "skipLibCheck": true,
     "isolatedModules": true,

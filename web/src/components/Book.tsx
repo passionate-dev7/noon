@@ -25,56 +25,68 @@ export function Book({ live }: { live: Shown }) {
   const closed = live.sealed?.length ?? 0;
   const bonds = (live.sealed ?? []).reduce((n, s) => n + s.bond, 0n);
 
-  const bar = (v: bigint, kind: 'euro' | 'dollar') =>
+  // a bar grows from the middle column outwards, behind the size
+  const side = (v: bigint, kind: 'euro' | 'dollar') =>
     v > 0n && (
-      <span className={`bar ${kind}`}>
-        <i style={{ width: `${Math.max(2, Number((v * 100n) / max))}%` }} />
-        <b>{money(v)}</b>
-      </span>
+      <>
+        <span
+          aria-hidden="true"
+          className={`absolute inset-y-[3px] ${kind === 'euro' ? 'right-0 rounded-l-sm bg-bad-soft' : 'left-0 rounded-r-sm bg-good-soft'}`}
+          style={{ width: `${Math.max(2, Number((v * 100n) / max))}%` }}
+        />
+        <span className="relative px-3">{money(v)}</span>
+      </>
     );
   const row = (l: Level) => (
-    <tr key={l.tick}>
-      <td className="offered">{bar(l.offered, 'euro')}</td>
-      <th scope="row">{price(at(l))}</th>
-      <td>{bar(l.wanted, 'dollar')}</td>
+    <tr key={l.tick} className="h-8">
+      <td className="relative w-[34%] text-right">{side(l.offered, 'euro')}</td>
+      <th scope="row" className="w-[32%] px-3 text-center font-normal">
+        {price(at(l))}
+      </th>
+      <td className="relative w-[34%] text-left">{side(l.wanted, 'dollar')}</td>
     </tr>
   );
 
   return (
     <>
-      <table className="book">
-        <caption className="sr">Orders in this round by limit price, in euros</caption>
+      <table className="w-full table-fixed text-[15px] tabular-nums">
+        <caption className="sr-only">Orders in this round by limit price, in euros</caption>
         <thead>
-          <tr>
-            <th scope="col">
-              <span className="key euro" /> Euro orders
+          <tr className="h-10 border-b text-[13px] font-normal text-muted-foreground">
+            <th scope="col" className="px-2 text-right font-normal sm:px-3">
+              <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-[2px] bg-bad align-baseline" />
+              Euro orders
             </th>
-            <th scope="col">Limit</th>
-            <th scope="col">
-              <span className="key dollar" /> Dollar orders
+            <th scope="col" className="px-2 text-center font-normal sm:px-3">
+              Limit
+            </th>
+            <th scope="col" className="px-2 text-left font-normal sm:px-3">
+              <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-[2px] bg-good align-baseline" />
+              Dollar orders
             </th>
           </tr>
         </thead>
         <tbody>
           {above.map(row)}
-          <tr className="meet">
-            <th colSpan={3} scope="row">
-              <strong>{price(meetAt)}</strong>{' '}
-              {matched === 0n
-                ? 'reference price, nothing matches yet'
-                : `${final ? 'clearing price' : 'price if it closed now'}, ${money(matched)} euros trade`}
+          <tr className="h-11 border-y bg-muted/70">
+            <th colSpan={3} scope="row" className="px-3 text-center font-normal">
+              <span aria-hidden="true" className="mr-2 inline-block size-2 rounded-full bg-brand align-middle" />
+              <strong className="font-semibold">{price(meetAt)}</strong>{' '}
+              <span className="text-muted-foreground">
+                {matched === 0n ? 'reference price, nothing matches yet' : `${final ? 'clearing price' : 'price if it closed now'}, ${money(matched)} euros trade`}
+              </span>
             </th>
           </tr>
           {below.map(row)}
         </tbody>
       </table>
       {closed > 0 && (market.phase === ORDER || market.phase === REVEAL) && (
-        <p className="muted small">
+        <p className="mt-3 text-sm text-muted-foreground">
           {closed === 1 ? '1 sealed order is waiting. Its' : `${closed} sealed orders are waiting. Their`} side, size and limit are hidden. Bonds held:{' '}
           {money(bonds)} USDC.
         </p>
       )}
-      <p className="muted small">
+      <p className="mt-3 text-sm text-muted-foreground">
         {rows.length === 0
           ? 'No orders in this round yet. '
           : `Unfilled at that price: ${money(now.offeredLeft)} euros offered, ${money(now.wantedLeft)} euros wanted. `}

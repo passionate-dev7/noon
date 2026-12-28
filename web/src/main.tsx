@@ -1,4 +1,5 @@
-import '@fontsource-variable/familjen-grotesk';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/lora';
 import '@fontsource/spline-sans-mono/latin-400.css';
 import './styles.css';
 import { createRoot } from 'react-dom/client';
