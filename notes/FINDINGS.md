@@ -1,7 +1,7 @@
 # Noon auction: adversarial audit
 
 Scope: `contracts/auction`. The web app and scripts were not audited. Everything outside `notes/` was read only.
-Start: commit 3905452 (lib.rs sha256 90ae19ee). Final: commit e279984 (lib.rs sha256 b75a7fd0, Wasm 4e20fbbb). Both testnet auctions in `deployments/testnet.json` run that Wasm, checked with `stellar contract fetch`.
+Start: commit 3905452 (lib.rs sha256 90ae19ee). Final: commit e279984 (lib.rs sha256 b75a7fd0, Wasm 4e20fbbb). Both testnet auctions in `deployments/testnet-v1.json` run that Wasm, checked with `stellar contract fetch`. The sealed order phase came later and has its own section.
 
 | id | severity | what | at e279984 |
 |---|---|---|---|
@@ -102,6 +102,38 @@ Run in `sound.rs` on e279984:
 - Cost of clear on the real Wasm: 1,916,128, 1,880,032 and 1,880,544 instructions for 2, 202 and 2,020 orders, 2 entries written each time.
 
 Run on testnet with `orders.sh`, Wasm 4e20fbbb: a filled buyer without a trustline gets token error 13, the others are paid, and the claim pays in full after the trustline is added. Second claim: error 11. The auction ended with 0 of both tokens.
+
+## Sealed orders, contract 571b0e3b (Wasm be437041)
+
+Reviewed on 2026-12-28 before it was deployed. The suites above ran again on this version without a REVEAL phase: 31 green.
+
+| id | severity | what | now |
+|---|---|---|---|
+| S-01 | Medium | a revealed sale below the reference can be bought back | open, the same rule as the rest of F-05 |
+| S-02 | Medium | a REVEAL phase of a few seconds keeps every bond | fixed before deployment: at least 30 seconds, or none |
+| S-03 | Low | a small sealed order next to a large open one may be worth abandoning | open, by design |
+
+### S-01 Medium: a revealed sale below the reference can be bought back
+- Steps: seal a sale of 100,000 at -20 and reveal it, so the bond comes back. A buyer rests at -10. After the cutoff the seller buys 100,000 from itself at the reference.
+- Measured: the buyer gets nothing and the seller has every coin and the bond. A buyer who bids at the reference keeps the fill.
+- Test: `measured_a_revealed_sale_below_the_reference_can_still_be_bought_back` in `contracts/auction/src/test/sealed.rs`.
+- It needs the dollars for the whole size, and any trader can do it with an open order too. Closing it would let a last second order shut the makers out again (F-01).
+
+### S-02 Medium: a REVEAL phase of a few seconds keeps every bond
+- A ledger closes about every five seconds, so with `reveal_secs = 1` most rounds have no moment to reveal in.
+- Fix: the constructor refuses 1 to 29. Test: `a_reveal_phase_too_short_to_use_is_refused`. The daily auction gives 1,800 seconds.
+
+### S-03 Low: a small sealed order next to a large open one
+- The bond makes walking away the worse choice for that one order. A trader who also sells 100,000 openly and sealed 2,000 more can gain 215 USDC on the large order by leaving the small one shut, for a bond of 23.40.
+- It moves the price inside the window only, and nobody trades past their limit.
+
+### Attacks on sealing that failed
+- Opening someone else's hash, another round's, another size, side, limit or salt.
+- A second reveal, an open order under a sealed id, a seal where no REVEAL phase exists.
+- Sealing a buy and a sell of 100,000 and opening the useful one: gains 234 USDC at most and costs a bond of 1,170.
+- Collecting an abandoned bond through any function, in the same round or 50 rounds later.
+- Random sessions with sealed, abandoned and open orders against a model: what stays in the contract is the abandoned bonds and rounding dust.
+- Whether an attacker can fill the ledgers of a REVEAL phase to keep others from opening was not run.
 
 ## UNPROVEN
 

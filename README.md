@@ -1,79 +1,98 @@
 # Noon
 
-**Once a day, every euro and dollar order on Stellar meets at one price.**
+**Once a day, every euro and dollar order on Stellar meets at one price. Large orders stay sealed until nobody can answer them.**
 
-Noon is a daily auction between euros and dollars. Traders send their orders first. Market makers then see the leftover size and compete to fill it. Everyone who trades gets the same price.
+Live on testnet: **https://passionate-dev7.github.io/noon/**
 
-## One sale of 100,000 euros, one price
+Noon is a daily auction between euros and dollars. Traders send their orders first, open or sealed. Market makers then see the leftover size and compete to fill it. Everyone who trades gets the same price.
 
-A seller offered 100,000 TESTEUR on Stellar testnet. Three makers bid for it. All 100,000 sold at **1.0649852 USDC each**, on the auction contract [CBRFAD3W…](https://stellar.expert/explorer/testnet/contract/CBRFAD3WFWTIPPAW5CJQWK7S7BEZWCVTY6UBOUAJNYKGIUPM34CDWSZT).
+## Selling 100,000 euros: 0.15% or 8.55%
 
-| Who | Order | Filled | USDC | Transactions |
-|---|---|---|---|---|
-| Seller | sells 100,000, limit 20 bp under the reference | 100,000 | receives 106,498.52 | [2e8dc467…](https://stellar.expert/explorer/testnet/tx/2e8dc467b14d099bd17ed0286cded02e999421a7a011eb45ecf7222df358e5b2), [d09b53dc…](https://stellar.expert/explorer/testnet/tx/d09b53dc73ac91033e432736e86e924e2e1a2b971d2df5049724cce01800725c) |
-| Maker A | buys up to 30,000, bid 5 bp under | 30,000 | pays 31,949.556 | [7aae0591…](https://stellar.expert/explorer/testnet/tx/7aae05911dfc7bf7c03871e68475af7ea1cb774fa2ee5ff14efa5fb6d13ddfa9), [2e94bd5f…](https://stellar.expert/explorer/testnet/tx/2e94bd5fcc37cfa3d4f5c7ea8174951b574fc833bae33847d2f278e2c0bdf770) |
-| Maker B | buys up to 40,000, bid 10 bp under | 40,000 | pays 42,599.408 | [f1223b19…](https://stellar.expert/explorer/testnet/tx/f1223b19f813a4de3115cd3ae891a72a3a092554c7658cf3ba23a5cb91680147), [ed5f315f…](https://stellar.expert/explorer/testnet/tx/ed5f315f1b1baf153e22735548a170d107c0b6991220b2f044a8f1fdcce8b828) |
-| Maker C | buys up to 45,000, bid 15 bp under | 30,000 | pays 31,949.556 | [86545bad…](https://stellar.expert/explorer/testnet/tx/86545bad95245df45ec30703495804d16fba10d1f98ed3c474fef0855e00d71c), [af30695b…](https://stellar.expert/explorer/testnet/tx/af30695b24d856cd86fdfb0dae0ace9cb482cb454db9db508a6cf7297d731be2) |
-
-Maker C's bid completes the 100,000, so it sets the price: A and B bid higher and pay the same as C. One clear transaction settles it: [55c9952b…](https://stellar.expert/explorer/testnet/tx/55c9952bbe704aceeb50b83dc44bed39e9d26430d273e76e6f7b016e8bbbbaf2).
-
-The auction started at the mainnet rate read minutes before, 1.0665850 USDC per euro. Here is the same size at that minute:
-
-| Selling 100,000 euros | USDC received | Below the mainnet rate | Ledgers |
+| Selling 100,000 euros | USDC received | Below the mainnet rate | Read at |
 |---|---|---|---|
-| Noon round, testnet | 106,498.52 | 0.15% | testnet 6478343 to 6478387 |
-| Best split of EURC across mainnet venues | 100,259.38 | 6.00% | mainnet 66224772 to 66224773 |
+| One Noon round, on testnet | 106,363.28 | **0.15%** | auction [CCL6LQBF…](https://stellar.expert/explorer/testnet/contract/CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK) |
+| Best split of EURC across mainnet venues | 97,420.28 | **8.55%** | mainnet ledger 66232793, 2026-12-28 10:57 UTC |
 
-**Every account in this round is ours, the seller and all three makers, and we chose the bids.** It shows the mechanism at this size, not that makers will come.
+Both are measured from 1.0652306 USDC per euro, the mainnet rate for 100 EURC at that ledger. The venues are the Stellar order book and classic pools, Aquarius, Soroswap and Phoenix. The raw responses are in [deployments/depth/depth-100000-66232793.json](deployments/depth/depth-100000-66232793.json).
 
-The mainnet quotes are in [deployments/depth/depth-100000-66224773.json](deployments/depth/depth-100000-66224773.json), and `node run/verify.mjs` recomputes the price and each fill from the chain.
+**Every account in the Noon round is ours, the seller and all three makers, and we chose the bids.** It shows how the price forms at this size, not that makers will come.
 
-## Why size hurts today
+Size is what hurts. The same reading on 2026-12-28:
 
-Selling 100,000 EURC for USDC on Stellar mainnet lost between 5.97% and 7.22% in our readings on 2026-12-27, using the best split we found across the Stellar order book and Aquarius. Soroswap and Phoenix, read in the later runs, did not improve it. Selling 1,000 lost almost nothing, so size is the problem. The raw responses are in `deployments/depth/` and `web/evidence/`. Rerun the reading with `cd web && npm ci && cd .. && node run/depth.mjs 100000`.
+| EURC sold at once | Lost against the rate for 100 EURC | Mainnet ledger |
+|---|---|---|
+| 10,000 | 0.03% | 66232209 |
+| 50,000 | 0.17% | 66232212 |
+| 100,000 | 8.55% to 9.23%, two readings | 66232793, 66232215 |
+
+Six saved readings at 100,000 over two days lost between 5.97% and 9.23%. Up to about 50,000 the order book does the job. Noon is for the size above that.
+
+## How to run
+
+```
+run/demo.sh
+```
+
+This builds the contract, deploys your own auction on testnet and plays one full round from fresh accounts: a sealed sale, open orders, two makers, one price, every claim. It prints each transaction hash and the clearing price, and takes about eight minutes. You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl`, `openssl` and GNU `timeout`.
+
+- **In the browser, no setup:** open [Try it](https://passionate-dev7.github.io/noon/#/try). You play five throwaway accounts through one three-minute round, with a sealed sale and a trader who never opens theirs.
+- **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
+- **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
+- **Today's mainnet loss for any size:** `cd web && npm ci && cd .. && node run/depth.mjs 100000`
+- **Tests:** `cargo test`, and `run/mutate.sh` to see them fail when a guard is removed
+- **Web app:** `cd web && npm ci && npm run dev`
+
+## Verify on testnet
+
+| Contract | Address |
+|---|---|
+| Daily auction | [CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI](https://stellar.expert/explorer/testnet/contract/CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI) |
+| Short rounds of 3 minutes, for visitors | [CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI](https://stellar.expert/explorer/testnet/contract/CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI) |
+| The 100,000 sale | [CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK](https://stellar.expert/explorer/testnet/contract/CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK) |
+
+The 100,000 sale, step by step:
+
+1. The seller seals the order. Only a hash and a bond of 1,065.23 USDC are public: [bec2a6f9…](https://stellar.expert/explorer/testnet/tx/bec2a6f92b7b36246b05e5d5f3495021897c4b256a3b5a2834a6e33a2a36b144)
+2. After the cutoff the seller reveals 100,000 euros with a limit 20 bp under the reference. The bond comes back in the same transaction: [3cfa8846…](https://stellar.expert/explorer/testnet/tx/3cfa884643bff56ead2bcda28fab4e3752a53febb3bb755658fab1511a355214)
+3. Makers bid 30,000 at 5 bp under, 40,000 at 10 bp under and 45,000 at 15 bp under: [70595478…](https://stellar.expert/explorer/testnet/tx/7059547836686075d50e61567909bebfd37dee82a26dbe4cd9e9415749fa5089), [f39316e8…](https://stellar.expert/explorer/testnet/tx/f39316e879e89b483bbbd1213ad4f263ca8c5a0d053f1c3e02160e8bf70040a4), [c5663033…](https://stellar.expert/explorer/testnet/tx/c56630335c2103be7a75d248eabd724b2f74a2cc83e8f14f2efbd90614814ca7)
+4. One transaction clears the round at **1.0636328** for everyone. The third bid completes the size, so it sets the price: [c954ceb9…](https://stellar.expert/explorer/testnet/tx/c954ceb9bd4be5e5696b63b941e4237baee15dd7e4cd7008be94df9c3ed69d83)
+5. The seller claims 106,363.28 USDC: [1a949206…](https://stellar.expert/explorer/testnet/tx/1a949206cca468e8c2f0fe8126c1076a7cc1a0399b8a5d560796076e39fa1d7e)
+
+A smaller round has a trader who seals an order ([4659ea4e…](https://stellar.expert/explorer/testnet/tx/4659ea4e165d2b6e41939875f0ceae41a0ce273ab5e8ef27e72b34e0b262055c)) and never opens it. Its bond is still in the contract. That round also records the refused calls: a new order during the reveal, a reveal with another size, a late reveal, a late order. Everything is in [deployments/testnet.json](deployments/testnet.json), and `run/verify.mjs` recomputes each price, fill, seal and bond from chain data. The contracts from before sealed orders stay checkable in [deployments/testnet-v1.json](deployments/testnet-v1.json).
 
 ## A round, start to finish
 
-1. **Orders.** Until the cutoff, anyone can buy or sell with a limit price. Funds are locked and can be cancelled.
-2. **Imbalance.** The contract shows the leftover size and side. Only orders that reduce it are accepted.
-3. **Clear.** Anyone can trigger it. The contract picks the price that trades the most volume, and everyone gets that price.
-4. **Claim.** Each owner collects their fill and any refund.
+1. **Orders.** Until the cutoff, anyone can buy or sell with a limit price. An open order locks its funds and can be cancelled. A sealed order shows only a hash and a bond.
+2. **Reveal.** Sealed orders open. No new order comes in and none is cancelled, so nobody can answer a reveal.
+3. **Imbalance.** The contract shows the leftover size and side. Makers compete to fill it.
+4. **Clear.** Anyone can trigger it. The contract picks the price that trades the most volume, and everyone gets that price.
+5. **Claim.** Each owner collects their fill and any refund.
 
-There is no price oracle, no admin key, no upgrade path and no fee. Rounds follow the clock, so nobody has to open one.
+There is no price oracle, no admin key, no upgrade path and no fee. Rounds follow the clock, so nobody has to open one. The interface is in [contracts/CALLS.md](contracts/CALLS.md).
+
+### Why a sealed order needs a bond
+
+A hidden order that nobody has to open is a free option: seal it, watch the others reveal, and walk away if the price looks better elsewhere. In Noon the bond equals the whole width of the price window on the order's size, 1% in a normal round. No price inside the window makes walking away from that order better than opening it. The bond of an order that never opens stays in the contract, because any rule that paid it out could pay the walker.
 
 ## Two sides of the table
 
 - **The trader:** the treasurer of a payment company or a fund holder with euros on Stellar who owes dollars.
 - **The maker:** a firm that would rather quote one known size once a day than keep money in a pool all day.
 
-## Testnet contracts
-
-| Contract | Address |
-|---|---|
-| Daily auction | [CCFNQJDBQTSSIG6CQKMDYZMVETIG5GFWJELFGMRNCGVQDER3JPNZ4HWK](https://stellar.expert/explorer/testnet/contract/CCFNQJDBQTSSIG6CQKMDYZMVETIG5GFWJELFGMRNCGVQDER3JPNZ4HWK) |
-| Short rounds of 3 minutes, for visitors | [CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW](https://stellar.expert/explorer/testnet/contract/CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW) |
-
-A smaller round with the refused orders (a late order, a reused id, a limit outside the window) is recorded under `demo_run` in [deployments/testnet.json](deployments/testnet.json).
-
-## Commands
-
-You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl` and GNU `timeout`.
-
-- **Whole round on testnet with fresh accounts:** `run/demo.sh`
-- **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
-- **Check the recorded deployment, without keys:** `stellar contract build && node run/verify.mjs`
-- **Tests:** `cargo test`
-- **Web app:** `cd web && npm ci && npm run dev`, then open **Try it**. You play two traders and two makers with throwaway accounts.
-
 ## What to know before you trade
 
-- Orders are public, so others can see the imbalance before the price is set.
-- A match away from the reference price is not final. A seller matched 20 bp under it can buy from themself at the reference after the cutoff, and the matched buyer then gets nothing.
-- Someone can trade with themselves to nudge the price or the next day's starting point. In our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated self-trades can shift the starting point further. You never trade beyond your own limit, so set one. Details are in [notes/FINDINGS.md](notes/FINDINGS.md).
+- **Who sees your order.** An open order is public at once. A sealed order is public from the reveal on. Everyone sees the imbalance before the price is set, because makers need it to quote. Your limit protects you from a bad price, not from being seen.
+- **What the bond shows.** Its size is a ceiling on the size of your order, and your account's balances are public. You can lock a larger bond than you need.
+- **Come back for the reveal.** A sealed order that is not opened in the reveal window loses its bond. The daily auction gives 30 minutes. The browser that sealed the order holds the only copy of it. Before you seal, check that the limit is inside the window and that the account will hold the funds.
+- **Trading with oneself.** Volumes within 1% of the largest count as equal, so a small trade with oneself cannot pick the price. Above 1% it can, for the cost of network fees: in our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated ones shift the next starting point. A second maker with enough size defeats it. We chose this limit because accounts are free to make, so a minimum number of traders would stop nobody, and a fee would charge every honest order.
+- **A match away from the reference is not final until the round clears.** A seller matched 20 bp under it can buy from themself at the reference after the cutoff, and the matched buyer then gets nothing. This holds for a revealed order too. A bid at the reference or better is safe from it.
+- **You never trade beyond your own limit**, so set the worst price you accept.
+
+Each of these has a test. Details are in [notes/FINDINGS.md](notes/FINDINGS.md).
 
 ## TESTEUR and mainnet quotes
 
-- The mainnet loss figures are live mainnet readings.
+- The mainnet figures are live, read-only mainnet readings.
 - The euro in the auction is `TESTEUR`, **our own test token, not Circle's EURC.** The dollar is Circle's testnet USDC.
 - No market maker or treasurer has used Noon or agreed to.
 - Noon runs on testnet. The review in `notes/` is our own work, not a third-party audit.

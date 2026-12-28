@@ -12,17 +12,18 @@ A **price** is quote units per one base coin, scaled by `SCALE = 10_000_000`. 11
 4. A maker order ranks behind resting orders that accept the reference, so it cannot take their fill. This holds for a side whose resting orders are at least a tenth of the unfilled size on the other side; below that, one coin could keep every maker away from a large order.
 5. Price ties go to the price nearest the reference, not the smallest leftover. A leftover order that never trades is refunded, so it could move the price at no cost. Volumes within 1% of the largest count as equal, so a small trade with oneself cannot pick the price.
 6. Only a round that matches at least 1,000 base moves the reference, sets `last_price` and resets the tick size, so a dust trade cannot walk the price or keep the window narrow.
-7. The base asset on testnet is our own test euro `TESTEUR`, not Circle's EURC. The contract takes any token pair.
+7. Orders can be sealed: a REVEAL phase sits between ORDER and IMBALANCE. See "Sealed orders".
+8. The base asset on testnet is our own test euro `TESTEUR`, not Circle's EURC. The contract takes any token pair.
 
 ## Rounds and phases
 
 ```text
 round = (now - genesis) / period_secs          genesis = deploy time
-|<------ ORDER ------>|<-- IMBALANCE -->|<-- CLEAR (rest of the period) -->|
-      order_secs          imbalance_secs
+|<------ ORDER ------>|<-- REVEAL -->|<-- IMBALANCE -->|<-- CLEAR (rest of the period) -->|
+      order_secs         reveal_secs     imbalance_secs
 ```
 
-- `Phase`: 0 Order, 1 Imbalance, 2 Clear.
+- `Phase`: 0 Order, 3 Reveal, 1 Imbalance, 2 Clear, in this order in time. `reveal_secs = 0` leaves REVEAL out and turns sealed orders off.
 - `clear(round)` is allowed from the end of the round's IMBALANCE phase, for ever.
 - The first order of a new round clears the previous uncleared round first. `claim` clears its round if nobody has. So at most one round with orders is ever uncleared.
 
@@ -36,15 +37,18 @@ round = (now - genesis) / period_secs          genesis = deploy time
 
 ```rust
 fn __constructor(base: Address, quote: Address, period_secs: u64, order_secs: u64,
-                 imbalance_secs: u64, start_price: i128, tick_bps: u32)
+                 reveal_secs: u64, imbalance_secs: u64, start_price: i128, tick_bps: u32)
 ```
 
-`order_secs > 0`, `imbalance_secs > 0`, `order_secs + imbalance_secs <= period_secs`, `10_000 <= start_price <= 10^12`, `1 <= tick_bps <= 10`, `base != quote`.
+`order_secs > 0`, `imbalance_secs > 0`, `reveal_secs` is 0 or at least 30, `order_secs + reveal_secs + imbalance_secs <= period_secs`, `10_000 <= start_price <= 10^12`, `1 <= tick_bps <= 10`, `base != quote`.
 
 ## Functions
 
 ```rust
 fn order(who: Address, side: Side, amount: i128, limit_price: i128, id: u64) -> u64   // signed by who; returns id
+fn seal(who: Address, round: u64, hash: BytesN<32>, bond: i128, id: u64)    // signed by who, ORDER phase of `round`
+fn reveal(who: Address, id: u64, side: Side, amount: i128, limit_price: i128, salt: BytesN<32>) -> u64
+                                                                            // signed by who, REVEAL phase of its round
 fn cancel(who: Address, id: u64)                                            // signed by who, ORDER phase of its round
 fn clear(round: u64) -> RoundResult                                         // anyone
 fn claim(who: Address, id: u64) -> Payout                                   // anyone; pays who only
@@ -53,6 +57,7 @@ fn config() -> Config
 fn market() -> Market
 fn imbalance(round: u64) -> Imbalance
 fn get_order(who: Address, id: u64) -> Order
+fn get_sealed(who: Address, id: u64) -> Sealed
 fn result(round: u64) -> RoundResult
 ```
 
@@ -67,17 +72,38 @@ A sell limit above the window top, or a buy limit below the window bottom, is re
 
 `id` is any u64 not already in use by `who` on this contract (`DuplicateOrder`). It is free again after `cancel` or `claim`. A random u64 or a timestamp in milliseconds works. A transaction prepared in one round and included in the next fails without moving funds; prepare it again.
 
-**In the IMBALANCE phase** `order` is for makers. A Sell is accepted if the ORDER phase had buys, up to their total size per order; a Buy likewise against the sells. A maker's tick is held behind the resting orders (see the clearing rule), so `get_order` may show a `tick` worse than `limit_price`. No `cancel`. In the CLEAR phase `order` is refused.
+**In the IMBALANCE phase** `order` is for makers. A Sell is accepted if the ORDER phase had buys, up to their total size per order; a Buy likewise against the sells. A maker's tick is held behind the resting orders (see the clearing rule), so `get_order` may show a `tick` worse than `limit_price`. No `cancel`. In the REVEAL and CLEAR phases `order` is refused.
+
+## Sealed orders
+
+`seal` puts a hidden order into the running round. Public: the owner, the time, the hash and the bond. Hidden: side, amount, limit.
+
+```text
+hash = sha256(XDR of ScVal::Vec[ contract: Address, who: Address, round: u64, side: u32,
+                                 amount: i128, limit_price: i128, salt: Bytes(32) ])
+bond >= ceil(amount * reference * 100 * tick_bps / (SCALE * 10_000))        in quote; 1% of the size at tick_bps = 1
+```
+
+Take `reference` and `tick_bps` from `market()` of the same round. The first order or seal of a round fixes both. `node run/seal.mjs` prints the hash.
+
+`reveal` checks the hash and the bond, pays the bond back, locks the funds as `order` does and adds the order to the book as an ORDER phase order. No order enters and none is cancelled in this phase, so nobody can answer a reveal before the makers.
+
+- **An order that is not revealed in its REVEAL phase loses its bond.** The bond is the whole width of the price window on the order's size, so for one order no price in the window makes walking away better than revealing. If the market moves further than the window, walking away can be worth the bond.
+- The bond stays in the contract and no function pays it out. If it went to the round's traders, a walker could trade with themself to collect it.
+- An order that cannot be placed at the reveal loses its bond too: a limit outside the window, an amount out of range, a bond too small for the amount, or too little balance. Check these before sealing.
+- A seal cannot be cancelled. Its id is shared with open orders, and stays taken if it is never revealed.
+- The bond is a ceiling on the size that anyone can read. A trader can lock a larger bond than needed. The owner's balances are public as well.
+- Sealing hides the order until the cutoff. From the reveal on it is as public as any other, and it follows the same rules, also the one on matches away from the reference under "Known limits".
 
 ## Types
 
 ```rust
 struct Config { base: Address, quote: Address, genesis: u64, period_secs: u64, order_secs: u64,
-                imbalance_secs: u64, start_price: i128, tick_bps: u32 }
+                reveal_secs: u64, imbalance_secs: u64, start_price: i128, tick_bps: u32 }
 
 struct Market {              // the round running now
     round: u64, phase: Phase,
-    order_ends_at: u64, imbalance_ends_at: u64, round_ends_at: u64,
+    order_ends_at: u64, reveal_ends_at: u64, imbalance_ends_at: u64, round_ends_at: u64,
     reference: i128, tick_bps: u32,       // of this round
     min_price: i128, max_price: i128,     // window ends
     last_price: i128,                     // last clearing price, start_price if none
@@ -90,6 +116,8 @@ struct Imbalance { price: i128, matched: i128, buy_left: i128, sell_left: i128 }
 
 struct Order { round: u64, owner: Address, side: Side, amount: i128, limit_price: i128,
                tick: u32 /* 0..=100, k + 50 */, locked: i128 }
+
+struct Sealed { round: u64, hash: BytesN<32>, bond: i128 }
 
 struct RoundResult {
     price: i128, matched: i128,           // matched == 0: no trade, price == reference
@@ -112,14 +140,16 @@ struct Payout { filled: i128, base: i128, quote: i128 }
 | 2 | BadAmount | amount out of range |
 | 3 | BadLimit | limit_price out of range |
 | 4 | LimitOutsideWindow | limit cannot be met by any price in this round's window |
-| 5 | WrongPhase | order in CLEAR, cancel outside the ORDER phase of its round |
+| 5 | WrongPhase | order in REVEAL or CLEAR, cancel or seal outside the ORDER phase of its round, reveal outside its REVEAL phase, seal with `reveal_secs = 0` |
 | 6 | NoImbalance | IMBALANCE order when the other side had no ORDER phase orders |
 | 7 | AboveImbalance | IMBALANCE order larger than the other side's ORDER phase size |
 | 8 | TooEarly | clear or claim before the IMBALANCE phase ended |
 | 9 | AlreadyCleared | second clear |
 | 10 | NoOrders | clear or result of a round without orders, or result before clearing |
-| 11 | NoOrder | unknown, cancelled or already claimed id |
-| 12 | DuplicateOrder | `who` already has an order with this id |
+| 11 | NoOrder | unknown, cancelled or already claimed id, or a seal that is unknown or already revealed |
+| 12 | DuplicateOrder | `who` already has an order or a seal with this id |
+| 13 | BondTooSmall | seal with less than the bond of the smallest order, reveal of an amount the bond does not cover |
+| 14 | WrongReveal | the revealed order does not hash to the seal |
 
 Token errors (missing trustline, low balance) surface from the token contract. A claim that fails for a missing trustline can be retried after adding it.
 
@@ -130,6 +160,7 @@ Topics are the event name in snake case, then the `#[topic]` fields. Data is a m
 | Event | Topics | Data |
 |---|---|---|
 | `order_placed` | owner, round | id, side, amount, limit_price, tick |
+| `order_sealed` | owner, round | id, hash, bond |
 | `order_cancelled` | owner, round | id |
 | `cleared` | round | price, matched |
 | `claimed` | owner, round | id, filled, base, quote |
@@ -141,7 +172,7 @@ Topics are the event name in snake case, then the `#[topic]` fields. Data is a m
 3. Everyone trades at that price. On each side, better limits fill first: buys from the highest limit down, sells from the lowest limit up. At the marginal tick of a side all orders get the same share `take / total`.
 4. Rounding, for a marginal order: `lo = floor(amount * take / total)`, `hi = ceil(amount * take / total)`. A buyer receives `lo` base and pays `ceil(hi * price / SCALE)`. A seller gives `hi` base and receives `floor(lo * price / SCALE)`. So the contract never owes more than it holds. The difference is a few of the smallest units per marginal order and stays in the contract (nobody can withdraw it).
 
-Cost of `clear` depends on the 101 ticks, not on the number of orders.
+Cost of `clear` depends on the 101 ticks, not on the number of orders, open or sealed.
 
 **Maker rank.** At the end of the ORDER phase, take the resting buys that accept the reference. If their total is at least a tenth of `sell_left`, maker buys count at most one tick below the lowest of them. The sell side is the mirror image with `buy_left`: maker sells count at least one tick above the highest resting sell that accepts the reference.
 
@@ -186,7 +217,7 @@ Buys fill by limit: importer (+10) all 30,000, maker B (-5) all 40,000, maker A 
 
 ## Known limits
 
-- Orders are public. Others see the unfilled size before the price is set. A limit protects from a bad price, not from being seen.
+- Open orders are public at once and sealed ones from the reveal on. Everyone sees the unfilled size before the price is set. A limit protects from a bad price, not from being seen.
 - A self-trade of more than 1% of the matched size can set the price, inside the traders' limits, at no cost beyond network fees. With -5 bp bid by a lone maker, a 2% self-trade after the ORDER phase moves 1.169415 to 1.167777. A second maker with enough size defeats the late form.
 - A trader who matches at least 1,000 base with themselves can move the reference by at most the window of that round, for the price of network fees. It cannot make anyone trade past their limit. A moved reference can put honest limits outside the window, and the window does not widen while the self-trades of 1,000 or more go on each round; other traders can trade it back the same way.
-- Only a match at the reference holds against late orders. A match away from it can be undone after the ORDER phase: a seller matched at -20 bp who buys from itself at the reference leaves the matched buyer unfilled.
+- Only a match at the reference holds against late orders. A match away from it can be undone after the ORDER phase: a seller matched at -20 bp who buys from itself at the reference leaves the matched buyer unfilled. This holds for a revealed order too, and it keeps its bond.

@@ -16,6 +16,7 @@ Constructor: base (EURC SAC), quote (USDC SAC), period_secs, order_secs, imbalan
 - Rounds follow the clock: round = floor((now - genesis) / period). No one has to open a round. Phases: ORDER, then IMBALANCE, then CLEAR.
 - Prices sit in a fixed window of ticks around a reference. The reference is the last clearing price. After 3 rounds in a row without a trade the tick doubles, up to a cap, and it resets after a trade, so a market move cannot strand the auction and nobody can move the reference for free.
 - `order(who, side, amount, limit_tick) -> id`: ORDER phase: any side. IMBALANCE phase: only the side that reduces the published imbalance, and only up to it. Funds are locked in full. `cancel(id)` only in the ORDER phase.
+- `seal(who, round, hash, bond, id)` in ORDER hides an order until the cutoff. `reveal(...)` opens it in a REVEAL phase between ORDER and IMBALANCE, where no other order can come in. The bond is the whole price window on the size. It comes back at the reveal and is lost without one, because a seal nobody has to open would be a free option. Optional: `reveal_secs = 0` leaves the phase out.
 - `imbalance(round)` view: indicative price, matched size, leftover size and side.
 - `clear(round)` anyone, after IMBALANCE. Cost must not grow with the number of orders: keep totals per tick in bounded storage. Price = the tick with the most volume; ties go to the smallest leftover, then the tick nearest the reference. State the rule and test it. Everyone gets that one price. Orders at the marginal tick are filled pro rata, rounded so that the contract never owes more than it holds.
 - `claim(id)` pays the fill plus the refund to the order's owner only. Works for ever, also when the round had no trade or was never cleared by others.
@@ -25,7 +26,7 @@ Invariants to property test: tokens held cover all unclaimed fills and refunds, 
 
 ## Known limits to state in the app
 
-Orders are public, so others see the imbalance before the price is set. Limits protect the trader from a bad price, not from being seen.
+Open orders are public, and sealed ones are from the reveal on, so others see the imbalance before the price is set. Limits protect the trader from a bad price, not from being seen.
 
 ## Tokens
 

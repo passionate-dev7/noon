@@ -28,7 +28,7 @@ done
 BASE=$(q contract asset deploy --source issuer "${N[@]}" --asset "$BASE_A")
 QUOTE=$(q contract asset deploy --source issuer "${N[@]}" --asset "$QUOTE_A")
 A=$(q contract deploy --source issuer "${N[@]}" --wasm "$WASM" -- --base "$BASE" --quote "$QUOTE" \
-  --period_secs 3600 --order_secs 150 --imbalance_secs 10 --start_price 11700000 --tick_bps 1)
+  --period_secs 3600 --order_secs 150 --reveal_secs 0 --imbalance_secs 10 --start_price 11700000 --tick_bps 1)
 echo "auction $A wasm $(shasum -a 256 "$WASM" | cut -c1-16)"
 order_args() { # who side amount id
   echo "order --who $(q keys address "$1") --side $2 --amount $3 --limit_price 11700000 $([ -n "$OLD" ] || echo "--id $4")"

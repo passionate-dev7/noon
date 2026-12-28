@@ -5,6 +5,8 @@ use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
 use std::cell::RefCell;
 use std::vec::Vec as V;
 
+include!("test/settings.rs");
+
 const U: i128 = SCALE;
 const PERIOD: u64 = 200;
 const ORDER: u64 = 100;
@@ -36,7 +38,7 @@ impl World {
         let quote = env.register_stellar_asset_contract_v2(issuer).address();
         let id = env.register(
             Auction,
-            (&base, &quote, period, ORDER, IMBALANCE, start, 1u32),
+            settings!(&base, &quote, period, start),
         );
         World {
             env,

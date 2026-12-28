@@ -1,11 +1,12 @@
 //! Noon: a two phase call auction between a base and a quote token.
 //! The interface, the clearing rule and the rounding rule are in contracts/CALLS.md.
 #![no_std]
-// The constructor takes the seven settings the spec names.
+// The constructor takes the settings the spec names, and an order has as many fields.
 #![allow(clippy::too_many_arguments)]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, xdr::ToXdr, Address,
+    BytesN, Env, Vec,
 };
 
 /// Price scale: quote units per base coin, times SCALE.
@@ -24,6 +25,8 @@ pub const MIN_REFERENCE_VOLUME: i128 = 1_000 * SCALE;
 pub const MIN_REFERENCE: i128 = 10_000;
 /// Volumes this close, as a share of the largest, count as equal: 1 / 100.
 pub const VOLUME_BAND: i128 = 100;
+/// The shortest REVEAL phase: a bond is lost if no ledger closes in time to open its order.
+pub const MIN_REVEAL_SECS: u64 = 30;
 const TTL_THRESHOLD: u32 = 120_960;
 const TTL_EXTEND: u32 = 518_400;
 
@@ -43,6 +46,8 @@ pub enum Error {
     NoOrders = 10,
     NoOrder = 11,
     DuplicateOrder = 12,
+    BondTooSmall = 13,
+    WrongReveal = 14,
 }
 
 #[contracttype]
@@ -60,6 +65,8 @@ pub enum Phase {
     Order = 0,
     Imbalance = 1,
     Clear = 2,
+    /// Between ORDER and IMBALANCE. Sealed orders open, nothing else is accepted.
+    Reveal = 3,
 }
 
 #[contracttype]
@@ -70,6 +77,8 @@ pub struct Config {
     pub genesis: u64,
     pub period_secs: u64,
     pub order_secs: u64,
+    /// 0 turns sealed orders off.
+    pub reveal_secs: u64,
     pub imbalance_secs: u64,
     pub start_price: i128,
     pub tick_bps: u32,
@@ -81,6 +90,7 @@ pub struct Market {
     pub round: u64,
     pub phase: Phase,
     pub order_ends_at: u64,
+    pub reveal_ends_at: u64,
     pub imbalance_ends_at: u64,
     pub round_ends_at: u64,
     pub reference: i128,
@@ -110,6 +120,15 @@ pub struct Order {
     pub limit_price: i128,
     pub tick: u32,
     pub locked: i128,
+}
+
+/// An order nobody can read yet: its hash, and the quote that is lost if it never opens.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sealed {
+    pub round: u64,
+    pub hash: BytesN<32>,
+    pub bond: i128,
 }
 
 #[contracttype]
@@ -179,6 +198,8 @@ enum Key {
     /// Owner and the id the owner picked. Nothing another order does can change
     /// this key, so two orders prepared at the same time both land.
     Order(Address, u64),
+    /// Shares its ids with `Order`.
+    Sealed(Address, u64),
 }
 
 #[contractevent]
@@ -193,6 +214,19 @@ pub struct OrderPlaced {
     pub amount: i128,
     pub limit_price: i128,
     pub tick: u32,
+}
+
+/// The order itself follows as `OrderPlaced` when it is revealed.
+#[contractevent]
+#[derive(Clone, Debug)]
+pub struct OrderSealed {
+    #[topic]
+    pub owner: Address,
+    #[topic]
+    pub round: u64,
+    pub id: u64,
+    pub hash: BytesN<32>,
+    pub bond: i128,
 }
 
 #[contractevent]
@@ -238,16 +272,19 @@ impl Auction {
         quote: Address,
         period_secs: u64,
         order_secs: u64,
+        reveal_secs: u64,
         imbalance_secs: u64,
         start_price: i128,
         tick_bps: u32,
     ) -> Result<(), Error> {
         let phases_fit = order_secs
-            .checked_add(imbalance_secs)
+            .checked_add(reveal_secs)
+            .and_then(|used| used.checked_add(imbalance_secs))
             .is_some_and(|used| used <= period_secs);
         if base == quote
             || order_secs == 0
             || imbalance_secs == 0
+            || (1..MIN_REVEAL_SECS).contains(&reveal_secs)
             || !phases_fit
             || !(10_000..=1_000_000_000_000).contains(&start_price)
             || !(1..=10).contains(&tick_bps)
@@ -260,6 +297,7 @@ impl Auction {
             genesis: env.ledger().timestamp(),
             period_secs,
             order_secs,
+            reveal_secs,
             imbalance_secs,
             start_price,
             tick_bps,
@@ -288,41 +326,15 @@ impl Auction {
         id: u64,
     ) -> Result<u64, Error> {
         who.require_auth();
-        if !(MIN_AMOUNT..=MAX_AMOUNT).contains(&amount) {
-            return Err(Error::BadAmount);
-        }
-        if !(1..=MAX_PRICE).contains(&limit_price) {
-            return Err(Error::BadLimit);
-        }
+        check_order(amount, limit_price)?;
         let cfg = config(&env);
-        let mut state = state(&env);
         let round = current_round(&env, &cfg);
         let phase = phase_of(&env, &cfg, round);
-        if phase == Phase::Clear {
+        if phase == Phase::Clear || phase == Phase::Reveal {
             return Err(Error::WrongPhase);
         }
-        let key = Key::Order(who.clone(), id);
-        if env.storage().persistent().has(&key) {
-            return Err(Error::DuplicateOrder);
-        }
-        // Clear the previous round first, so this round's reference price is final.
-        if let Some(previous) = state.pending.filter(|p| *p < round) {
-            settle(&env, &mut state, previous);
-        }
-        let mut book = match load_book(&env, round) {
-            Some(book) => book,
-            None => {
-                let (reference, tick_bps) = window(&cfg, &state, round);
-                let empty = Vec::from_array(&env, [0i128; TICKS]);
-                Book {
-                    reference,
-                    tick_bps,
-                    buy: empty.clone(),
-                    sell: empty,
-                    cutoff: Vec::new(&env),
-                }
-            }
-        };
+        check_id(&env, &who, id)?;
+        let mut book = open_book(&env, &cfg, round);
         let mut tick = snap(book.reference, book.tick_bps, side, limit_price)?;
 
         if phase == Phase::Imbalance {
@@ -348,47 +360,130 @@ impl Auction {
             book.cutoff = Vec::from_array(&env, [cutoff]);
         }
 
-        let levels = match side {
-            Side::Buy => &mut book.buy,
-            Side::Sell => &mut book.sell,
-        };
-        levels.set(tick, levels.get_unchecked(tick) + amount);
-        save(&env, &Key::Book(round), &book);
-
-        let (asset, locked) = match side {
-            Side::Sell => (&cfg.base, amount),
-            Side::Buy => (&cfg.quote, mul_ceil(amount, limit_price, SCALE)),
-        };
-        state.pending = Some(round);
-        save_state(&env, &state);
-        save(
+        place(
             &env,
-            &key,
-            &Order {
+            &cfg,
+            book,
+            id,
+            Order {
                 round,
-                owner: who.clone(),
+                owner: who,
                 side,
                 amount,
                 limit_price,
                 tick,
-                locked,
+                locked: 0,
             },
         );
-        token::TokenClient::new(&env, asset).transfer(
-            &who,
-            env.current_contract_address(),
-            &locked,
+        Ok(id)
+    }
+
+    /// Put a hidden order into `round`, the running one, in its ORDER phase. Only
+    /// `hash` and `bond` are public. `hash` is the sha256 of the XDR of
+    /// (this contract, who, round, side, amount, limit_price, salt).
+    /// The bond must reach `bond_for` the amount. It comes back when the order is
+    /// revealed. An order that is not revealed in time leaves its bond here for good:
+    /// whoever received it could be the trader who walked away.
+    pub fn seal(
+        env: Env,
+        who: Address,
+        round: u64,
+        hash: BytesN<32>,
+        bond: i128,
+        id: u64,
+    ) -> Result<(), Error> {
+        who.require_auth();
+        let cfg = config(&env);
+        // Without a REVEAL phase no bond could ever come back.
+        if cfg.reveal_secs == 0
+            || round != current_round(&env, &cfg)
+            || phase_of(&env, &cfg, round) != Phase::Order
+        {
+            return Err(Error::WrongPhase);
+        }
+        check_id(&env, &who, id)?;
+        // Opening the book fixes the price window the hidden limit has to fit.
+        let book = open_book(&env, &cfg, round);
+        if bond < bond_for(&book, MIN_AMOUNT) {
+            return Err(Error::BondTooSmall);
+        }
+        save(&env, &Key::Book(round), &book);
+        save(
+            &env,
+            &Key::Sealed(who.clone(), id),
+            &Sealed {
+                round,
+                hash: hash.clone(),
+                bond,
+            },
         );
-        OrderPlaced {
+        lock(&env, &cfg.quote, &who, bond);
+        OrderSealed {
             owner: who,
             round,
             id,
+            hash,
+            bond,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Open a sealed order in the REVEAL phase of its round. Returns the bond, then
+    /// locks the order's funds. From here on it is an ORDER phase order like any other.
+    pub fn reveal(
+        env: Env,
+        who: Address,
+        id: u64,
+        side: Side,
+        amount: i128,
+        limit_price: i128,
+        salt: BytesN<32>,
+    ) -> Result<u64, Error> {
+        who.require_auth();
+        let sealed = load_sealed(&env, &who, id)?;
+        let cfg = config(&env);
+        let round = current_round(&env, &cfg);
+        if sealed.round != round || phase_of(&env, &cfg, round) != Phase::Reveal {
+            return Err(Error::WrongPhase);
+        }
+        let content = (
+            env.current_contract_address(),
+            who.clone(),
+            round,
             side,
             amount,
             limit_price,
-            tick,
+            salt,
+        );
+        if env.crypto().sha256(&content.to_xdr(&env)).to_bytes() != sealed.hash {
+            return Err(Error::WrongReveal);
         }
-        .publish(&env);
+        check_order(amount, limit_price)?;
+        let book = load_book(&env, round).ok_or(Error::NoOrder)?;
+        if sealed.bond < bond_for(&book, amount) {
+            return Err(Error::BondTooSmall);
+        }
+        let tick = snap(book.reference, book.tick_bps, side, limit_price)?;
+        env.storage()
+            .persistent()
+            .remove(&Key::Sealed(who.clone(), id));
+        pay(&env, &cfg.quote, &who, sealed.bond);
+        place(
+            &env,
+            &cfg,
+            book,
+            id,
+            Order {
+                round,
+                owner: who,
+                side,
+                amount,
+                limit_price,
+                tick,
+                locked: 0,
+            },
+        );
         Ok(id)
     }
 
@@ -507,6 +602,10 @@ impl Auction {
         load_order(&env, &who, id)
     }
 
+    pub fn get_sealed(env: Env, who: Address, id: u64) -> Result<Sealed, Error> {
+        load_sealed(&env, &who, id)
+    }
+
     pub fn result(env: Env, round: u64) -> Result<RoundResult, Error> {
         load_result(&env, round).ok_or(Error::NoOrders)
     }
@@ -549,6 +648,88 @@ fn load_order(env: &Env, who: &Address, id: u64) -> Result<Order, Error> {
         .ok_or(Error::NoOrder)
 }
 
+fn load_sealed(env: &Env, who: &Address, id: u64) -> Result<Sealed, Error> {
+    env.storage()
+        .persistent()
+        .get(&Key::Sealed(who.clone(), id))
+        .ok_or(Error::NoOrder)
+}
+
+fn check_order(amount: i128, limit_price: i128) -> Result<(), Error> {
+    if !(MIN_AMOUNT..=MAX_AMOUNT).contains(&amount) {
+        return Err(Error::BadAmount);
+    }
+    if !(1..=MAX_PRICE).contains(&limit_price) {
+        return Err(Error::BadLimit);
+    }
+    Ok(())
+}
+
+/// Sealed and open orders share their ids, so a reveal never lands on another order.
+fn check_id(env: &Env, who: &Address, id: u64) -> Result<(), Error> {
+    let store = env.storage().persistent();
+    if store.has(&Key::Order(who.clone(), id)) || store.has(&Key::Sealed(who.clone(), id)) {
+        return Err(Error::DuplicateOrder);
+    }
+    Ok(())
+}
+
+/// The book of the running round. The first caller of a round clears the previous
+/// one, so this round's reference price is final. The caller saves the book.
+fn open_book(env: &Env, cfg: &Config, round: u64) -> Book {
+    let mut state = state(env);
+    if let Some(previous) = state.pending.filter(|p| *p < round) {
+        settle(env, &mut state, previous);
+    }
+    let book = load_book(env, round).unwrap_or_else(|| {
+        let (reference, tick_bps) = window(cfg, &state, round);
+        let empty = Vec::from_array(env, [0i128; TICKS]);
+        Book {
+            reference,
+            tick_bps,
+            buy: empty.clone(),
+            sell: empty,
+            cutoff: Vec::new(env),
+        }
+    });
+    state.pending = Some(round);
+    save_state(env, &state);
+    book
+}
+
+/// Add an accepted order to its round, set what it locks and lock it.
+fn place(env: &Env, cfg: &Config, mut book: Book, id: u64, mut order: Order) {
+    let (levels, asset) = match order.side {
+        Side::Buy => (&mut book.buy, &cfg.quote),
+        Side::Sell => (&mut book.sell, &cfg.base),
+    };
+    order.locked = match order.side {
+        Side::Buy => mul_ceil(order.amount, order.limit_price, SCALE),
+        Side::Sell => order.amount,
+    };
+    levels.set(order.tick, levels.get_unchecked(order.tick) + order.amount);
+    save(env, &Key::Book(order.round), &book);
+    save(env, &Key::Order(order.owner.clone(), id), &order);
+    lock(env, asset, &order.owner, order.locked);
+    OrderPlaced {
+        owner: order.owner,
+        round: order.round,
+        id,
+        side: order.side,
+        amount: order.amount,
+        limit_price: order.limit_price,
+        tick: order.tick,
+    }
+    .publish(env);
+}
+
+/// What it costs not to reveal: the whole width of the price window on that amount.
+/// No price in the window is worth walking away from.
+fn bond_for(book: &Book, amount: i128) -> i128 {
+    let width_bps = 2 * HALF as i128 * book.tick_bps as i128;
+    mul_ceil(amount * book.reference, width_bps, SCALE * 10_000)
+}
+
 fn current_round(env: &Env, cfg: &Config) -> u64 {
     (env.ledger().timestamp() - cfg.genesis) / cfg.period_secs
 }
@@ -559,14 +740,16 @@ fn round_start(cfg: &Config, round: u64) -> u64 {
 }
 
 fn clear_at(cfg: &Config, round: u64) -> u64 {
-    round_start(cfg, round).saturating_add(cfg.order_secs + cfg.imbalance_secs)
+    round_start(cfg, round).saturating_add(cfg.order_secs + cfg.reveal_secs + cfg.imbalance_secs)
 }
 
 fn phase_of(env: &Env, cfg: &Config, round: u64) -> Phase {
     let elapsed = env.ledger().timestamp() - round_start(cfg, round);
     if elapsed < cfg.order_secs {
         Phase::Order
-    } else if elapsed < cfg.order_secs + cfg.imbalance_secs {
+    } else if elapsed < cfg.order_secs + cfg.reveal_secs {
+        Phase::Reveal
+    } else if elapsed < cfg.order_secs + cfg.reveal_secs + cfg.imbalance_secs {
         Phase::Imbalance
     } else {
         Phase::Clear
@@ -751,7 +934,8 @@ fn market(env: &Env) -> Market {
         round,
         phase: phase_of(env, &cfg, round),
         order_ends_at: start + cfg.order_secs,
-        imbalance_ends_at: start + cfg.order_secs + cfg.imbalance_secs,
+        reveal_ends_at: start + cfg.order_secs + cfg.reveal_secs,
+        imbalance_ends_at: start + cfg.order_secs + cfg.reveal_secs + cfg.imbalance_secs,
         round_ends_at: start + cfg.period_secs,
         reference,
         tick_bps,
@@ -801,6 +985,10 @@ fn payout(result: &RoundResult, order: &Order) -> Payout {
             quote: low * result.price / SCALE,
         },
     }
+}
+
+fn lock(env: &Env, asset: &Address, from: &Address, amount: i128) {
+    token::TokenClient::new(env, asset).transfer(from, env.current_contract_address(), &amount);
 }
 
 fn pay(env: &Env, asset: &Address, to: &Address, amount: i128) {

@@ -251,7 +251,7 @@ fn sound_a_frozen_owner_blocks_only_themselves() {
         .set_flag(soroban_sdk::testutils::IssuerFlags::RevocableFlag);
     let base = sac.address();
     let quote = env.register_stellar_asset_contract_v2(issuer).address();
-    let id = env.register(Auction, (&base, &quote, PERIOD, ORDER, IMBALANCE, START, 1u32));
+    let id = env.register(Auction, settings!(&base, &quote, PERIOD, START));
     let w = World { env, id, base, quote, owners: RefCell::default() };
     let (x, y) = (w.trader(), w.trader());
     let s = w.sell(&x, 10 * U, START);
@@ -323,7 +323,7 @@ fn sound_clear_cost_is_bounded_by_ticks_not_orders() {
         let code = soroban_sdk::Bytes::from_slice(&w.env, &wasm);
         w.id = w.env.register(
             code.to_buffer::<65536>().as_slice(),
-            (&w.base, &w.quote, PERIOD, ORDER, IMBALANCE, START, 1u32),
+            settings!(&w.base, &w.quote, PERIOD, START),
         );
         let x = w.trader();
         for i in 0..orders / 2 {
