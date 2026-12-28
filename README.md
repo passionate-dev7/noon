@@ -4,6 +4,8 @@
 
 Live on testnet: **https://noon-auction.vercel.app/**
 
+![The Noon home page: selling 100,000 euros on Stellar mainnet loses 8.55%, with the testnet daily auction below](docs/home-1440.png)
+
 Noon is a daily auction between euros and dollars. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
 
 ## What no bid can change
@@ -14,7 +16,7 @@ Noon is a daily auction between euros and dollars. Traders send their orders unt
 
 ## Selling 100,000 euros: 0.15% or 8.55%
 
-The home page plays this round on the order book, stage by stage, each with its transaction.
+[A round, replayed](https://noon-auction.vercel.app/replay) plays this round on the order book, stage by stage, each with its transaction.
 
 | Selling 100,000 euros | USDC received | Below the mainnet rate | Read at |
 |---|---|---|---|
@@ -43,7 +45,7 @@ run/demo.sh
 
 This builds the contracts, deploys your own auction on testnet and plays one full round from fresh accounts: a sealed sale, open orders, two makers, one price, every claim. It prints each transaction hash and the clearing price, and takes about eight minutes. You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl`, `openssl` and GNU `timeout`.
 
-- **In the browser, no setup:** open [Try it](https://noon-auction.vercel.app/try). You play five throwaway accounts through one three-minute round, with a sealed sale and a trader who never opens theirs.
+- **In the browser, no setup:** open [Try it](https://noon-auction.vercel.app/try) and press **Run a round**. Your browser plays five people with throwaway accounts through one short round, with a sealed sale and a trader who never opens theirs. It takes four to ten minutes.
 - **Make an agent misbehave:** open [Agent](https://noon-auction.vercel.app/agent). You give an agent 100 euros to sell, ask it to break the terms, and read the refusals of the contract.
 - **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
 - **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
