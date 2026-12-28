@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { ArrowUpRight, Check, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, X } from 'lucide-react';
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
@@ -10,7 +10,7 @@ export function PageHead({ title, children, figures }: { title: ReactNode; child
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-8 border-b pt-12 pb-9 sm:pt-16">
       <div className="max-w-[640px]">
-        <h1 className="text-[34px] leading-[1.12] font-semibold tracking-[-0.02em] sm:text-[44px]">{title}</h1>
+        <h1 className="text-[34px] leading-[1.12] font-normal tracking-[-0.02em] sm:text-[44px]">{title}</h1>
         {children && <div className="mt-4 text-[17px] leading-7 text-muted-foreground">{children}</div>}
       </div>
       {figures && <dl className="flex flex-wrap gap-x-12 gap-y-5">{figures}</dl>}
@@ -130,4 +130,15 @@ export const Td = ({ label, className, ...p }: ComponentProps<typeof TableCell> 
     className={cn('px-4 py-3 text-[15px] max-md:block max-md:p-0 max-md:whitespace-normal max-md:before:mb-0.5 max-md:before:block max-md:before:text-[13px] max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]', className)}
     {...p}
   />
+);
+
+/** A native expander: the short version stays on the page, the full text opens under it. */
+export const Disclosure = ({ summary, open, children }: { summary: ReactNode; open?: boolean; children: ReactNode }) => (
+  <details open={open || undefined} className="group border-t pt-1">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
+      {summary}
+      <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+    </summary>
+    <div className="pt-3">{children}</div>
+  </details>
 );

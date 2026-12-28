@@ -55,14 +55,14 @@ export function Book({ live }: { live: Shown }) {
           <tr className="h-10 border-b text-[13px] font-normal text-muted-foreground">
             <th scope="col" className="px-2 text-right font-normal sm:px-3">
               <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-[2px] bg-bad align-baseline" />
-              Euro orders
+              Selling
             </th>
             <th scope="col" className="px-2 text-center font-normal sm:px-3">
               Limit
             </th>
             <th scope="col" className="px-2 text-left font-normal sm:px-3">
               <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-[2px] bg-good align-baseline" />
-              Dollar orders
+              Buying
             </th>
           </tr>
         </thead>

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Book } from '../components/Book.tsx';
 import { Clock } from '../components/Clock.tsx';
+import { Impact } from '../components/Impact.tsx';
 import { Notice, Row, SectionHead, Seg, Status, Ticket, Wrap } from '../components/site.tsx';
 import { TokenPill } from '../components/Token.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
@@ -31,6 +32,8 @@ function Order() {
   const known = useRef(new Map<number, Quote>());
   const [, again] = useState(0);
   const [failed, setFailed] = useState<number | null>(null);
+  const [slow, setSlow] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const shown = known.current.get(size);
   useEffect(() => {
     if (known.current.has(size)) return;
@@ -39,20 +42,20 @@ function Order() {
       if (known.current.has(size)) return;
       known.current.set(size, q);
       setFailed(null);
+      setSlow(null);
       again((n) => n + 1);
     };
-    const fall = () => {
+    const fall = (broken: boolean) => () => {
       if (size === RECORDED_SIZE && recorded) show(recorded);
-      else if (!stale) setFailed(size);
+      else if (!stale) (broken ? setFailed : setSlow)(size);
     };
-    const late = setTimeout(fall, 15_000);
-    readDepth(BigInt(size) * UNIT).then((d) => show({ loss: d.loss, out: d.split.out, at: d.readAt }), fall);
+    const late = setTimeout(fall(false), 15_000);
+    readDepth(BigInt(size) * UNIT).then((d) => show({ loss: d.loss, out: d.split.out, at: d.readAt }), fall(true));
     return () => {
       stale = true;
       clearTimeout(late);
     };
-  }, [size]);
-  const gone = shown && (Number(shown.out) / 1e7) * (shown.loss / (1 - shown.loss));
+  }, [size, attempt]);
   const well = 'flex items-center justify-between gap-3 rounded-lg border bg-muted px-4 py-4';
   const num = 'mt-1 block text-[30px] leading-9 font-semibold tracking-[-0.02em] text-foreground tabular-nums';
   return (
@@ -80,6 +83,7 @@ function Order() {
           <TokenPill code="USDC" />
         </div>
       </div>
+      <Impact read={shown ?? null} />
       <div role="group" aria-label="Size in euros" className="mt-4 grid grid-cols-5 gap-2">
         {SIZES.map((s) => (
           <Seg key={s} aria-pressed={s === size} aria-label={`${s.toLocaleString('en-US')} euros`} onClick={() => setSize(s)} className="px-0">
@@ -87,31 +91,42 @@ function Order() {
           </Seg>
         ))}
       </div>
-      <dl className="mt-6 grid gap-2.5 border-t pt-5">
-        <Row label="Lost on this size">{shown ? percent(shown.loss) : ''}</Row>
-        <Row label="USDC gone, against a 100 euro sale">{shown ? Math.round(gone!).toLocaleString('en-US') : ''}</Row>
-      </dl>
       <p className="mt-3 text-sm text-muted-foreground" aria-live="polite">
         {shown ? (
           <>
             {shown === recorded ? 'Recorded on' : 'Read from'} mainnet {shown.at.slice(0, 16).replace('T', ' ')} UTC.
           </>
         ) : failed === size ? (
-          'Mainnet did not answer. Pick the size again to retry.'
+          <>
+            Mainnet did not answer.{' '}
+            <button
+              type="button"
+              className="min-h-11 text-foreground underline decoration-border underline-offset-4"
+              onClick={() => {
+                setFailed(null);
+                setSlow(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Try again
+            </button>
+          </>
+        ) : slow === size ? (
+          'Mainnet is slow today. Still reading.'
         ) : (
           'Reading mainnet now.'
         )}
       </p>
-      <Button asChild size="lg" className="mt-5 w-full">
+      <Button asChild size="lg" variant="outline" className="mt-5 w-full">
         <Link to="/cost">
-          Read your own size <ArrowRight />
+          Check another size <ArrowRight />
         </Link>
       </Button>
     </Ticket>
   );
 }
 
-/** The four hours of the auction day, as a hairline timeline with the one running now marked. */
+/** The phases of the auction day, as a hairline timeline with the one running now marked. */
 function Day() {
   const [now, setNow] = useState(() => (Date.now() / 3_600_000) % 24);
   useEffect(() => {
@@ -174,15 +189,15 @@ export function Home() {
         </div>
         <div className="grid gap-4">
           <Order />
-          <div className="rounded-2xl border bg-card px-5 py-4 sm:px-6">
+          <Ticket id="daily-h" title="Daily auction, testnet" flat aside={<Status tone={live ? 'good' : 'idle'}>{live ? 'Testnet, live' : 'Reading testnet'}</Status>}>
             {live ? <Clock market={live.market} periodSecs={live.config.period_secs} /> : <p className="text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>}
-          </div>
+          </Ticket>
         </div>
       </Wrap>
 
       <section className="border-t bg-muted/60 py-20 lg:py-24" aria-labelledby="day-h">
         <Wrap>
-          <SectionHead id="day-h" title="Four hours make the day">
+          <SectionHead id="day-h" title="Order all day. One price at 12:00.">
             Orders come in all day. Makers bid on what is left. At 12:00 UTC every order that trades gets one price.
           </SectionHead>
           <Day />
@@ -210,16 +225,14 @@ export function Home() {
               </Link>
             </Button>
           </div>
-          <Ticket id="rec-h" title="Orders in the recorded round" aside={<Status tone="good">Cleared</Status>} pad={false} flat>
-            <div className="px-2 py-2 sm:px-3">
-              <Book
-                live={{
-                  market: { reference: r.reference, tick_bps: r.tickBps, phase: CLEAR },
-                  result: { price: r.price, matched: r.sold, reference: r.reference, tick_bps: r.tickBps },
-                  orders,
-                }}
-              />
-            </div>
+          <Ticket id="rec-h" title="Orders in the recorded round" aside={<Status tone="good">Cleared</Status>} flat>
+            <Book
+              live={{
+                market: { reference: r.reference, tick_bps: r.tickBps, phase: CLEAR },
+                result: { price: r.price, matched: r.sold, reference: r.reference, tick_bps: r.tickBps },
+                orders,
+              }}
+            />
           </Ticket>
         </Wrap>
       </section>
@@ -266,16 +279,14 @@ export function Home() {
               </Button>
             </div>
           </div>
-          <Ticket id="live-h" title="Orders in this round" aside={<Status tone={live ? 'good' : 'idle'}>{live ? 'Testnet, live' : 'Reading testnet'}</Status>} pad={false} flat>
-            <div className="px-2 py-2 sm:px-3">
-              {!live ? (
-                <p className="px-3 py-4 text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>
-              ) : empty && !live.sealed.length ? (
-                <p className="px-3 py-4 text-[15px] text-muted-foreground">No orders yet in this round.</p>
-              ) : (
-                <Book live={live} />
-              )}
-            </div>
+          <Ticket id="live-h" title="Orders in this round" aside={<Status tone={live ? 'good' : 'idle'}>{live ? 'Testnet, live' : 'Reading testnet'}</Status>} flat>
+            {!live ? (
+              <p className="text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>
+            ) : empty && !live.sealed.length ? (
+              <p className="text-[15px] text-muted-foreground">No orders yet in this round.</p>
+            ) : (
+              <Book live={live} />
+            )}
           </Ticket>
         </Wrap>
       </section>

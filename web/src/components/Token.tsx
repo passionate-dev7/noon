@@ -7,7 +7,7 @@ const MARKS: Record<string, string> = { USDC: usdc, EUR: eur, EURC: eur, TESTEUR
 /** A token by its mark: the euro and Circle's dollar, and a plain tile for anything else. */
 export const TokenMark = ({ code, className }: { code: string; className?: string }) =>
   MARKS[code] ? (
-    <img src={MARKS[code]} alt="" className={cn('size-7 shrink-0', className)} />
+    <img src={MARKS[code]} alt="" className={cn('size-7 shrink-0 rounded-full', className)} />
   ) : (
     <span aria-hidden="true" className={cn('grid size-7 shrink-0 place-items-center rounded-full bg-muted text-[11px] font-semibold', className)}>
       {code.slice(0, 1)}

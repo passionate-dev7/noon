@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Clock } from '../components/Clock.tsx';
-import { Notice, PageHead, Row, Status, StepItem, Steps, Ticket } from '../components/site.tsx';
+import { Disclosure, Notice, PageHead, Row, Status, StepItem, Steps, Ticket } from '../components/site.tsx';
 import { ContractLink, TxLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR, MANDATE_RUN } from '../config.ts';
 import { misbehave, open, readMandate, run, sell } from '../lib/agent.ts';
@@ -55,7 +55,7 @@ export function Agent() {
   const kit = run.kit;
   const log = (lines: typeof run.setup, running: boolean, label: string) =>
     lines.length > 0 && (
-      <div className="border-t pt-5">
+      <Disclosure summary={`${label}, ${lines.length} ${lines.length === 1 ? 'step' : 'steps'}`} open={running || lines.some((l) => l.bad)}>
         <Steps
           label={label}
           live
@@ -68,7 +68,7 @@ export function Agent() {
             }),
           )}
         />
-      </div>
+      </Disclosure>
     );
   const tried = Object.keys(run.tries).length;
   const plan: StepItem[] = [
@@ -79,7 +79,7 @@ export function Agent() {
 
   return (
     <>
-      <PageHead title="Let an agent sell for you.">
+      <PageHead title="Let an agent sell for you">
         A mandate is an account of yours on Stellar that holds your euros and names one agent key. The agent can sell them for dollars in
         this auction, up to a cap per round, never under your lowest price, with a capped amount at risk as bonds. It never holds the euros or
         the dollars, and the contract refuses everything else.
@@ -105,6 +105,47 @@ export function Agent() {
                 </Button>
               </div>
               {log(run.setup, run.opening, 'Opening the mandate')}
+            </Ticket>
+
+            <Ticket id="bad-h" title="Make it misbehave" flat>
+              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                Each button signs the real call with the Agent's key and asks the network what it would do. The answer is the mandate's own.
+              </p>
+              {!kit && <p className="mb-3 text-[15px] font-medium">Open a mandate first. These calls are signed with its Agent key.</p>}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {MISBEHAVE.map(([key, label]) => (
+                  <Button key={key} variant="outline" size="lg" className="h-auto min-h-11 px-4 py-2 whitespace-normal" disabled={!kit || run.trying.has(key)} onClick={() => void misbehave(key)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <ul className="mt-5 grid gap-3 empty:hidden" aria-live="polite">
+                {MISBEHAVE.filter(([key]) => run.tries[key]).map(([key]) => (
+                  <li key={key}>
+                    <Notice tone={run.tries[key].bad ? 'bad' : 'info'}>{run.tries[key].text}</Notice>
+                  </li>
+                ))}
+              </ul>
+            </Ticket>
+
+            <Ticket id="sell-h" title="Let it sell" flat>
+              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                The Agent waits for an order phase, seals 100 euros at the owner's lowest price and opens the sale in the reveal window. The Maker
+                buys, the round clears, and the Owner withdraws the dollars. It takes about three minutes; keep this tab open.
+              </p>
+              {live && (
+                <div className="mb-5">
+                  <Clock market={live.market} periodSecs={live.config.period_secs} />
+                </div>
+              )}
+              {!live && error && <p className="mb-5 text-[15px] text-muted-foreground">{error}</p>}
+              <div className={run.sale.length ? 'mb-5' : ''}>
+                {!kit && <p className="mb-3 text-[15px] font-medium">Open a mandate first.</p>}
+                <Button size="lg" className="max-sm:w-full" disabled={!kit || kit.sold || run.selling || run.opening} onClick={() => void sell(DEPLOYMENT!.short)}>
+                  {run.selling ? 'Selling' : kit?.sold ? 'Sold' : 'Let it sell'}
+                </Button>
+              </div>
+              {log(run.sale, run.selling, 'The sale')}
             </Ticket>
 
             <Ticket
@@ -173,45 +214,6 @@ export function Agent() {
                 />
               </Ticket>
             )}
-
-            <Ticket id="bad-h" title="Make it misbehave" flat>
-              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
-                Each button signs the real call with the Agent's key and asks the network what it would do. The answer is the mandate's own.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {MISBEHAVE.map(([key, label]) => (
-                  <Button key={key} variant="outline" size="lg" disabled={!kit || run.trying.has(key)} onClick={() => void misbehave(key)}>
-                    {label}
-                  </Button>
-                ))}
-              </div>
-              <ul className="mt-5 grid gap-3 empty:hidden" aria-live="polite">
-                {MISBEHAVE.filter(([key]) => run.tries[key]).map(([key]) => (
-                  <li key={key}>
-                    <Notice tone={run.tries[key].bad ? 'bad' : 'info'}>{run.tries[key].text}</Notice>
-                  </li>
-                ))}
-              </ul>
-            </Ticket>
-
-            <Ticket id="sell-h" title="Let it sell" flat>
-              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
-                The Agent waits for an order phase, seals 100 euros at the owner's lowest price and opens the sale in the reveal window. The Maker
-                buys, the round clears, and the Owner withdraws the dollars. It takes about three minutes; keep this tab open.
-              </p>
-              {live && (
-                <div className="mb-5">
-                  <Clock market={live.market} periodSecs={live.config.period_secs} />
-                </div>
-              )}
-              {!live && error && <p className="mb-5 text-[15px] text-muted-foreground">{error}</p>}
-              <div className={run.sale.length ? 'mb-5' : ''}>
-                <Button size="lg" className="max-sm:w-full" disabled={!kit || kit.sold || run.selling || run.opening} onClick={() => void sell(DEPLOYMENT!.short)}>
-                  {run.selling ? 'Selling' : kit?.sold ? 'Sold' : 'Let it sell'}
-                </Button>
-              </div>
-              {log(run.sale, run.selling, 'The sale')}
-            </Ticket>
 
             <Notice tone="warn">
               If the agent's key is stolen, the thief can sell up to the cap at the lowest price in each round and lose the bonds. Caps of 0 stop

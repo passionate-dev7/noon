@@ -41,8 +41,8 @@ export function LastRound({ daily, shortRounds }: { daily: string; shortRounds: 
             <strong className="font-semibold tabular-nums">{price(round.result.price)}</strong> USDC per euro for everyone. {money(round.result.matched)} euros traded in round{' '}
             {String(round.round)} of the <ContractLink id={round.id}>{round.id === daily ? 'daily auction' : 'short-round auction'}</ContractLink>. <TxLink hash={round.tx} />
           </p>
-          <div className="mt-6 grid items-start gap-x-10 gap-y-8 xl:grid-cols-[500px_1fr]">
-            <div className="min-w-0">
+          <div className="mt-6 grid gap-8">
+            <div className="min-w-0 max-w-[760px]">
               <Book live={{ market: { reference: round.result.reference, tick_bps: round.result.tick_bps, phase: CLEAR }, result: round.result, orders: round.orders }} />
             </div>
             <div className="min-w-0 overflow-hidden rounded-xl border">

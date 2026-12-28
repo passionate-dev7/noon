@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableBody } from '@/components/ui/table';
-import { Notice, PageHead, Records, RecordHead, Row, Seg, Status, Td, Th, Ticket, Tr } from '../components/site.tsx';
+import { Disclosure, Notice, PageHead, Records, RecordHead, Row, Seg, Status, Td, Th, Ticket, Tr } from '../components/site.tsx';
 import { TokenMark } from '../components/Token.tsx';
 
 const PAST = 12;
@@ -245,7 +245,7 @@ export function Trade() {
             <Seg aria-pressed={which === 'short'} onClick={() => switchTo('short')}>
               Short rounds
             </Seg>
-            <ContractLink id={id!} className="ml-1 min-h-11 text-[15px]">
+            <ContractLink id={id!} className="ml-1 inline-flex min-h-11 items-center text-[15px]">
               Contract
             </ContractLink>
           </div>
@@ -395,22 +395,70 @@ export function Trade() {
               </div>
             </Ticket>
 
-            <Ticket
-              id="trade-book-h"
-              title="This round"
-              flat
-              className="lg:col-start-1 lg:row-start-1"
-              aside={<Status tone={live ? 'good' : error ? 'bad' : 'idle'}>{live ? 'Testnet, live' : error ? 'No answer' : 'Reading testnet'}</Status>}
-            >
-              {!live ? (
-                <p className="text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>
-              ) : (
-                <div className="grid gap-6">
-                  <Clock market={live.market} periodSecs={live.config.period_secs} />
-                  <Book live={live} />
-                </div>
-              )}
-            </Ticket>
+            <div className="grid min-w-0 gap-8 lg:col-start-1 lg:row-start-1">
+              <Ticket
+                id="trade-book-h"
+                title="This round"
+                flat
+                aside={<Status tone={live ? 'good' : error ? 'bad' : 'idle'}>{live ? 'Testnet, live' : error ? 'No answer' : 'Reading testnet'}</Status>}
+              >
+                {!live ? (
+                  <p className="text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>
+                ) : (
+                  <div className="grid gap-6">
+                    <Clock market={live.market} periodSecs={live.config.period_secs} />
+                    <Book live={live} />
+                  </div>
+                )}
+              </Ticket>
+              <Ticket id="past-h" title="Past rounds" flat pad={false}>
+                {!past ? (
+                  <p className="p-5 text-[15px] text-muted-foreground sm:p-6">Reading past rounds.</p>
+                ) : (
+                  <>
+                    {past.length === 0 ? (
+                      <p className="p-5 text-[15px] text-muted-foreground sm:p-6">{round === 0n && phase !== a.CLEAR ? 'Round 0, the first round, is running now. It is listed here once it clears.' : `No cleared round among the last ${PAST}.`}</p>
+                    ) : (
+                      <Records>
+                        <RecordHead>
+                          <Tr className="hover:bg-transparent md:h-11">
+                            <Th>Round</Th>
+                            <Th className="text-right">Euros traded</Th>
+                            <Th className="text-right">Price</Th>
+                          </Tr>
+                        </RecordHead>
+                        <TableBody>
+                          {past.map(({ round: r, result }) => (
+                            <Tr key={String(r)}>
+                              <Td label="Round" className="max-md:col-span-2">
+                                <span className="flex items-center gap-3">
+                                  <span aria-hidden="true" className={`size-2 rounded-full ${result.matched > 0n ? 'bg-good' : 'bg-muted-foreground/50'}`} />
+                                  Round {String(r)}
+                                </span>
+                              </Td>
+                              <Td label="Euros traded" className="tabular-nums md:text-right">
+                                {result.matched > 0n ? `${money(result.matched)} euros` : 'no trade'}
+                              </Td>
+                              <Td label="Price" className="tabular-nums md:text-right">
+                                {result.matched > 0n ? price(result.price) : ''}
+                              </Td>
+                            </Tr>
+                          ))}
+                        </TableBody>
+                      </Records>
+                    )}
+                    {/* orders from an ended round wait here until anyone clears it */}
+                    {live && live.market.phase === a.CLEAR && !live.result && live.orders.some((o) => !o.cancelled) && (
+                      <div className="border-t p-5 sm:p-6">
+                        <Button variant="outline" size="lg" className="max-md:w-full" disabled={!signer || !!busy} onClick={() => act('Clear round', () => a.clear(signer!, id!, live.market.round))}>
+                          Clear round {String(live.market.round)}
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </Ticket>
+            </div>
           </div>
 
           {signer && (
@@ -509,56 +557,15 @@ export function Trade() {
             </Ticket>
           )}
 
-          <Ticket id="past-h" title="Past rounds" flat pad={false}>
-            {!past ? (
-              <p className="p-5 text-[15px] text-muted-foreground sm:p-6">Reading past rounds.</p>
-            ) : (
-              <>
-                {past.length === 0 ? (
-                  <p className="p-5 text-[15px] text-muted-foreground sm:p-6">No cleared round among the last {PAST}.</p>
-                ) : (
-                  <Records>
-                    <RecordHead>
-                      <Tr className="hover:bg-transparent md:h-11">
-                        <Th>Round</Th>
-                        <Th className="text-right">Euros traded</Th>
-                        <Th className="text-right">Price</Th>
-                      </Tr>
-                    </RecordHead>
-                    <TableBody>
-                      {past.map(({ round: r, result }) => (
-                        <Tr key={String(r)}>
-                          <Td label="Round" className="max-md:col-span-2">
-                            <span className="flex items-center gap-3">
-                              <span aria-hidden="true" className={`size-2 rounded-full ${result.matched > 0n ? 'bg-good' : 'bg-muted-foreground/50'}`} />
-                              Round {String(r)}
-                            </span>
-                          </Td>
-                          <Td label="Euros traded" className="tabular-nums md:text-right">
-                            {result.matched > 0n ? `${money(result.matched)} euros` : 'no trade'}
-                          </Td>
-                          <Td label="Price" className="tabular-nums md:text-right">
-                            {result.matched > 0n ? price(result.price) : ''}
-                          </Td>
-                        </Tr>
-                      ))}
-                    </TableBody>
-                  </Records>
-                )}
-                {/* orders from an ended round wait here until anyone clears it */}
-                {live && live.market.phase === a.CLEAR && !live.result && live.orders.some((o) => !o.cancelled) && (
-                  <div className="border-t p-5 sm:p-6">
-                    <Button variant="outline" size="lg" className="max-md:w-full" disabled={!signer || !!busy} onClick={() => act('Clear round', () => a.clear(signer!, id!, live.market.round))}>
-                      Clear round {String(live.market.round)}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </Ticket>
-
           <Ticket id="before-h" title="Before you trade" flat>
-            <ul className="grid gap-4 text-[15px] leading-6 text-muted-foreground">
+            <ul className="grid gap-3 text-[15px] leading-6">
+              <li>Orders are public once sent or revealed, and everyone sees the leftover before the price is set.</li>
+              <li>A sealed order you do not reveal in time loses its whole bond, from 1% to 16% of your size.</li>
+              <li>Trading with yourself above 1% of the matched size can move the price. Set the worst price you accept.</li>
+            </ul>
+            <div className="mt-4">
+              <Disclosure summary="The full rules">
+                <ul className="grid gap-4 text-[15px] leading-6 text-muted-foreground">
               <li>
                 An open order is public as soon as you send it. A sealed order is public from the reveal on. Everyone sees the leftover size
                 before the price is set, because makers need it. Your limit protects you from a bad price, not from being seen.
@@ -577,6 +584,8 @@ export function Trade() {
                 back instead of euros.
               </li>
             </ul>
+              </Disclosure>
+            </div>
           </Ticket>
         </div>
       )}

@@ -45,7 +45,7 @@ export function Try() {
 
   return (
     <>
-      <PageHead title="Play a whole round.">
+      <PageHead title="Play a whole round">
         <p>Your browser plays five people on testnet. No wallet and no sign-up. It takes four to ten minutes, so keep this tab open.</p>
         <p className="mt-2">
           Short on time?{' '}

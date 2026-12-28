@@ -7,7 +7,7 @@ import { STAGES, at, replay } from '../lib/replay.ts';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Book } from './Book.tsx';
-import { PageHead, Row, Status, Steps, Ticket } from './site.tsx';
+import { PageHead, Row, Seg, Status, Steps, Ticket } from './site.tsx';
 import { ContractLink, TxLink } from './TxLink.tsx';
 
 const LAST = STAGES - 1;
@@ -60,7 +60,7 @@ export function Replay({ run }: { run: SizeRun }) {
     key: s.name,
     state: (i < stage ? 'done' : i === stage ? 'now' : 'todo') as 'done' | 'now' | 'todo',
     title: (
-      <button type="button" aria-current={i === stage ? 'step' : undefined} onClick={() => show(i)} className="-my-1 min-h-11 text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:underline sm:min-h-0 sm:py-1">
+      <button type="button" aria-current={i === stage ? 'step' : undefined} onClick={() => show(i)} className="-mb-1 min-h-11 text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:underline max-sm:-mt-2.5 sm:-mt-1 sm:min-h-0 sm:py-1">
         {s.name}
       </button>
     ),
@@ -79,6 +79,13 @@ export function Replay({ run }: { run: SizeRun }) {
           <Steps items={items} />
         </nav>
         <div className="grid min-w-0 gap-6">
+          <div role="group" aria-label="Step of the round" className="grid grid-cols-6 gap-1.5 lg:hidden">
+            {steps.map((s, i) => (
+              <Seg key={s.name} aria-pressed={i === stage} aria-label={`Step ${i + 1}, ${s.name}`} onClick={() => show(i)} className="px-0">
+                {i + 1}
+              </Seg>
+            ))}
+          </div>
           <Ticket
             id="replay-h"
             title={steps[stage].name}
@@ -156,10 +163,8 @@ export function Replay({ run }: { run: SizeRun }) {
               </dl>
             </div>
           )}
-          <Ticket id="replay-book-h" title="Orders in the round" pad={false} flat>
-            <div className="px-2 py-2 sm:px-3">
-              <Book live={{ market, result, orders, sealed: stage === 0 ? [{ bond: r.bond }] : [] }} />
-            </div>
+          <Ticket id="replay-book-h" title="Orders in the round" flat>
+            <Book live={{ market, result, orders, sealed: stage === 0 ? [{ bond: r.bond }] : [] }} />
           </Ticket>
           <section aria-labelledby="fixed-h" className="rounded-2xl border bg-card px-5 py-5 sm:px-6">
             <h3 id="fixed-h" className="font-sans text-[17px] font-semibold">

@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { STEPS, UNIT, lossAgainst, readDepth, type Reading } from '../lib/depth.ts';
 import { money, percent } from '../lib/format.ts';
 import { TableBody } from '@/components/ui/table';
+import { Impact } from './Impact.tsx';
 import { Notice, Records, RecordHead, Seg, Status, Td, Th, Ticket, Tr } from './site.tsx';
 import { TokenPair, TokenPill } from './Token.tsx';
 
@@ -96,6 +97,7 @@ export function Depth() {
             <TokenPill code="USDC" />
           </div>
         </div>
+        <Impact read={reading && !busy ? { out: reading.split.out, loss: reading.loss } : null} />
         <div role="group" aria-label="Size in EURC" className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3 xl:grid-cols-5">
           {SIZES.map((s) => (
             <Seg key={s} aria-pressed={s === size} onClick={() => setSize(s)} className="px-0">

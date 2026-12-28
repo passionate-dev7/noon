@@ -82,10 +82,7 @@ export function App() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2.5">
-            <span className="mr-1 hidden rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground 2xl:inline">Stellar testnet</span>
-            <Button asChild variant="outline" className="hidden h-11 sm:inline-flex">
-              <Link to="/trade">Trade</Link>
-            </Button>
+            <span className="mr-1 hidden rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground xl:inline">Stellar testnet</span>
             <Button asChild className="h-11">
               <Link to="/try">Try it</Link>
             </Button>
