@@ -16,8 +16,7 @@ export function Today() {
       <div className="intro home">
         <h1>One euro price a day, set at noon UTC.</h1>
         <p>
-          Buy or sell euros for dollars on Stellar. A large order stays hidden until ordering closes, then market makers compete to fill
-          it.{' '}
+          Buy or sell euros for dollars on Stellar. Market makers compete to fill what is left.{' '}
           <a href="#/try">Run a full round yourself in your browser.</a>
         </p>
       </div>

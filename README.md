@@ -6,7 +6,15 @@ Live on testnet: **https://passionate-dev7.github.io/noon/**
 
 Noon is a daily auction between euros and dollars. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
 
+## What no bid can change
+
+- **Nobody is filled worse than their own limit.** The seller's limit is inside the sealed order, and the contract fills it at that price or better, or not at all.
+- **One price for everyone.** Every order that trades in a round trades at the same price.
+- **Size stays hidden until ordering closes.** A sealed order puts a hash and a bond on chain, and its side, size and limit open after the cutoff.
+
 ## Selling 100,000 euros: 0.15% or 8.55%
+
+The home page plays this round on the order book, stage by stage, each with its transaction.
 
 | Selling 100,000 euros | USDC received | Below the mainnet rate | Read at |
 |---|---|---|---|

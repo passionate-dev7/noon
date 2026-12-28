@@ -104,6 +104,14 @@ export function Replay({ run }: { run: SizeRun }) {
             </div>
           )}
           <Book live={{ market, result, orders, sealed: stage === 0 ? [{ bond: r.bond }] : [] }} />
+          <div className="fixed">
+            <h3>Whoever bids, the contract holds this</h3>
+            <ul>
+              <li>Nobody is filled worse than their own limit.</li>
+              <li>Everyone who trades gets one price.</li>
+              <li>A sealed order's side, size and limit stay hidden until ordering closes. Its bond shows only a ceiling on the size.</li>
+            </ul>
+          </div>
         </div>
         <div>
           <p className="telling" aria-live="polite">
