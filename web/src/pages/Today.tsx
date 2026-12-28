@@ -42,7 +42,7 @@ export function Today() {
                   ? 'none yet'
                   : `${price(live.market.last_price)} in round ${live.market.last_trade_round}`}
               </strong>
-              . The testnet euro is TESTEUR, our own test asset. <ContractLink id={DEPLOYMENT.daily}>Contract</ContractLink>
+              . Round 0 is played by our own accounts. The testnet euro is TESTEUR, our own test asset. <ContractLink id={DEPLOYMENT.daily}>Contract</ContractLink>
             </p>
           </>
         )}

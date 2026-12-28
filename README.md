@@ -76,7 +76,7 @@ There is no price oracle, no admin key, no upgrade path and no fee. Rounds follo
 
 ### Why a sealed order needs a bond
 
-A hidden order that nobody has to open is a free option: seal it, watch the others reveal, and walk away if the price looks better elsewhere. In Noon the bond equals the whole width of the price window on the order's size, 1% in a normal round. No price inside the window makes walking away from that order better than opening it. The bond of an order that never opens stays in the contract, because any rule that paid it out could pay the walker.
+A hidden order that nobody has to open is a free option: seal it, watch the others reveal, and walk away if the price looks better elsewhere. In Noon the bond equals the whole width of the price window on the order's size: 1% in a normal round, and up to 16% after twelve rounds without a trade of 1,000 euros, because the window widens then. No price inside the window makes walking away from that order better than opening it. The bond of an order that never opens stays in the contract, because any rule that paid it out could pay the walker.
 
 ## Let an agent sell for you
 

@@ -455,7 +455,7 @@ export function Trade() {
               </li>
               <li>
                 A sealed order that is not revealed in the reveal window loses its bond. The bond equals the full width of the price window on
-                your size, 1% when the tick is 1 bp. It stays in the contract and nobody can collect it.
+                your size: 1% in a normal round, up to 16% after twelve rounds without a trade of 1,000 euros. It stays in the contract and nobody can collect it.
               </li>
               <li>
                 One person can buy and sell in the same round. A trade with oneself above 1% of the matched size can move the price inside
