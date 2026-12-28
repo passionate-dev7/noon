@@ -1,8 +1,8 @@
 import { Book } from '../components/Book.tsx';
-import { Compare } from '../components/Compare.tsx';
 import { Clock } from '../components/Clock.tsx';
 import { Depth } from '../components/Depth.tsx';
 import { LastRound } from '../components/LastRound.tsx';
+import { Replay } from '../components/Replay.tsx';
 import { ContractLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import { price } from '../lib/format.ts';
@@ -13,16 +13,16 @@ export function Today() {
   const empty = !!live && live.orders.every((o) => o.cancelled);
   return (
     <>
-      <div className="intro">
+      <div className="intro home">
         <h1>One euro price a day, set at noon UTC.</h1>
         <p>
-          Buy or sell euros for dollars on Stellar. A large order can stay hidden until ordering closes. Then it is public, market makers
-          compete to fill what is left, and everyone who trades gets the same price.{' '}
+          Buy or sell euros for dollars on Stellar. A large order stays hidden until ordering closes, then market makers compete to fill
+          it.{' '}
           <a href="#/try">Run a full round yourself in about five minutes.</a>
         </p>
       </div>
-      {DEPLOYMENT?.sizeRun && <Compare run={DEPLOYMENT.sizeRun} />}
-      {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} run={DEPLOYMENT.sizeRun} />}
+      {DEPLOYMENT?.sizeRun && <Replay run={DEPLOYMENT.sizeRun} />}
+      {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} />}
       <Depth />
       <section className="panel" aria-labelledby="book-h">
         <h2 id="book-h">The daily auction</h2>

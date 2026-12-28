@@ -3,8 +3,9 @@ import { levels, meet, type Level } from '../lib/book.ts';
 import { money, price } from '../lib/format.ts';
 import type { Live } from '../lib/live.ts';
 
-type Shown = Pick<Live, 'result' | 'orders'> & {
-  sealed?: Live['sealed'];
+type Shown = Pick<Live, 'result'> & {
+  orders: Parameters<typeof levels>[0];
+  sealed?: Pick<NonNullable<Live['sealed']>[number], 'bond'>[];
   market: Pick<Live['market'], 'reference' | 'tick_bps' | 'phase'>;
   imbalance?: Live['imbalance'];
 };
