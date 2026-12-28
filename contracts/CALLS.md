@@ -176,6 +176,43 @@ Cost of `clear` depends on the 101 ticks, not on the number of orders, open or s
 
 **Maker rank.** At the end of the ORDER phase, take the resting buys that accept the reference. If their total is at least a tenth of `sell_left`, maker buys count at most one tick below the lowest of them. The sell side is the mirror image with `buy_left`: maker sells count at least one tick above the highest resting sell that accepts the reference.
 
+## Mandate: an agent that may only sell
+
+`contracts/mandate` is an account. It holds an owner's base and quote and lets one agent key trade for it in one auction, within terms. The auction does not know about it: the mandate is the `who` of the order.
+
+```rust
+fn __constructor(owner: Address, agent: Address, auction: Address, terms: Terms)
+fn set_terms(agent: Address, terms: Terms)                 // signed by owner
+fn withdraw(asset: Address, to: Address, amount: i128)     // signed by owner
+fn mandate() -> Mandate                                    // owner, agent, auction, base, quote, genesis, period_secs, terms
+fn used() -> Used                                          // round, sold, bonded
+
+struct Terms { sell_cap: i128,    // base the agent may offer per round; one round is one day in the daily auction
+               bond_cap: i128,    // quote it may lock as sealed order bonds per round
+               min_price: i128 }  // the lowest limit an order may carry
+```
+
+- The agent signs `order`, `seal`, `reveal` and `cancel` of that auction with `who` = the mandate. It signs as a delegate of the account (CAP-71): in stellar-sdk, `buildWithDelegatesEntry` on the entry the simulation returns, then `authorizeEntry` with the agent's address as `forAddress`. `run/mandate.mjs` does it.
+- Only sells, at a limit of `min_price` or better, up to `sell_cap` a round. A cancelled order still counts. The call must be the auction's own, and the only transfer inside it is what the order locks.
+- A sealed order is checked when it opens, because its content is hidden before that. One that breaks the terms is refused then and loses its bond, so the agent can lose `bond_cap` a round and no more that way.
+- The bond is 1% of the size in a normal round at `tick_bps = 1`, and up to 16% after twelve rounds without a trade of 1,000 base. Set `bond_cap` with that in mind.
+- `claim` pays the mandate, and anyone may call it. Only the owner moves money out.
+- Worst case with a stolen agent key, per round: `sell_cap` sold at `min_price` to the thief, and `bond_cap` lost. There is no limit over many rounds, so watch the account and keep `min_price` near the market.
+- To close it: `set_terms` with caps of 0, cancel or claim what is open, then `withdraw`. An owner who names themself as agent can cancel open orders. They can open a sealed order only with its side, amount, limit and salt, so the agent has to hand these to the owner when it seals.
+- A signed call works until its expiry ledger, for whoever sends it. Sign for about a minute, not longer.
+- Check `mandate()` and the auction's address before you send money to a mandate somebody else created.
+
+| Code | Name | When |
+|---|---|---|
+| 1 | BadTerms | a negative cap, or `min_price` not above 0 |
+| 2 | NotAllowed | any other call, contract, recipient or amount |
+| 3 | OnlySells | a buy |
+| 4 | BelowMinPrice | a limit under `min_price` |
+| 5 | AboveSellCap | more than what is left of `sell_cap` in this round |
+| 6 | AboveBondCap | more than what is left of `bond_cap` in this round |
+
+The network reports a refusal as `Error(Auth, InvalidAction)` from the auction; the code above is in the diagnostic events. Event: `mandate_set`, topics owner and agent, data sell_cap, bond_cap, min_price.
+
 ## Worked example
 
 Reference 11_700_000 (1.17), `tick_bps = 1`, one tick is 1_170 price units.

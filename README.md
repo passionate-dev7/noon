@@ -33,7 +33,7 @@ Six saved readings at 100,000 over two days lost between 5.97% and 9.23%. Up to 
 run/demo.sh
 ```
 
-This builds the contract, deploys your own auction on testnet and plays one full round from fresh accounts: a sealed sale, open orders, two makers, one price, every claim. It prints each transaction hash and the clearing price, and takes about eight minutes. You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl`, `openssl` and GNU `timeout`.
+This builds the contracts, deploys your own auction on testnet and plays one full round from fresh accounts: a sealed sale, open orders, two makers, one price, every claim. It prints each transaction hash and the clearing price, and takes about eight minutes. You need Rust through rustup, Stellar CLI 30, Node 22 or newer, `jq`, `curl`, `openssl` and GNU `timeout`.
 
 - **In the browser, no setup:** open [Try it](https://passionate-dev7.github.io/noon/#/try). You play five throwaway accounts through one three-minute round, with a sealed sale and a trader who never opens theirs.
 - **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
@@ -48,6 +48,7 @@ This builds the contract, deploys your own auction on testnet and plays one full
 |---|---|
 | Daily auction | [CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI](https://stellar.expert/explorer/testnet/contract/CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI) |
 | Short rounds of 3 minutes, for visitors | [CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI](https://stellar.expert/explorer/testnet/contract/CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI) |
+| Mandate, the account an agent may only sell from | [CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE](https://stellar.expert/explorer/testnet/contract/CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE) |
 | The 100,000 sale | [CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK](https://stellar.expert/explorer/testnet/contract/CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK) |
 
 The 100,000 sale, step by step:
@@ -68,11 +69,36 @@ A smaller round has a trader who seals an order ([4659ea4e…](https://stellar.e
 4. **Clear.** Anyone can trigger it. The contract picks the price that trades the most volume, and everyone gets that price.
 5. **Claim.** Each owner collects their fill and any refund.
 
+Clearing costs the same however many orders there are: 2,162,190 instructions with 2 orders and 2,164,112 with 500, of which 100 were sealed, measured on testnet ([deployments/measure.json](deployments/measure.json)).
+
 There is no price oracle, no admin key, no upgrade path and no fee. Rounds follow the clock, so nobody has to open one. The interface is in [contracts/CALLS.md](contracts/CALLS.md).
 
 ### Why a sealed order needs a bond
 
 A hidden order that nobody has to open is a free option: seal it, watch the others reveal, and walk away if the price looks better elsewhere. In Noon the bond equals the whole width of the price window on the order's size, 1% in a normal round. No price inside the window makes walking away from that order better than opening it. The bond of an order that never opens stays in the contract, because any rule that paid it out could pay the walker.
+
+## Let an agent sell for you
+
+A sealed order needs somebody who comes back to open it. A treasurer can hand that to an agent without handing over the money. The treasurer puts the euros into a **mandate**, an account of their own on Stellar, and names the agent's key. The contract holds the agent to four terms:
+
+- it sells euros for dollars, only in this auction
+- up to a cap per round, which is a cap per day in the daily auction
+- never with a limit under the owner's lowest price
+- with a capped amount at risk as bonds
+
+The agent signs with its own key and never holds the euros or the dollars. Fills are paid to the mandate. Only the owner takes money out, and the owner can change the agent and the terms at any time.
+
+One such sale is on testnet, in mandate [CBOQ37I7…](https://stellar.expert/explorer/testnet/contract/CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE) with a cap of 100 euros a round:
+
+1. The agent signs a sale one unit above the cap and sends it. The mandate refuses, so the transaction fails on the ledger: [38177031…](https://stellar.expert/explorer/testnet/tx/38177031612ff00452b7c5911e3b337ac3b241f1c42d44b193f53ae4af7187e3)
+2. The agent seals the sale of 100 euros: [a3a3f418…](https://stellar.expert/explorer/testnet/tx/a3a3f418e825070ae85b843aa4a081f926373ae6fefbf512edf3a01c90be1687)
+3. It opens the order in the reveal window, while the owner is away: [3ab7a363…](https://stellar.expert/explorer/testnet/tx/3ab7a3633a838d8531bac340080e342cb5e245eee1771b2e73b87eb1024ab790)
+4. The 106.24 USDC land in the mandate: [1da302ba…](https://stellar.expert/explorer/testnet/tx/1da302ba278cbd54e480734e1ca4deb3eb3b140c8e827fb59b4ccde1599d20ea)
+5. The owner takes the dollars out: [1741ad14…](https://stellar.expert/explorer/testnet/tx/1741ad14037e6ea819bdd6aaf307d731d56f5a913ff303e653801655ddb969b7)
+
+Play it yourself with fresh accounts in about five minutes: `cd web && npm ci && cd .. && node run/mandate.mjs`. The maker in it is ours. The agent signs as a delegate of the account (CAP-71), so it can be a key, a multisig account or another contract.
+
+If the agent's key is stolen, the thief can sell up to the cap at the lowest price, each round, and lose the bonds. So keep the lowest price near the market, and set the caps to 0 to stop everything. The full terms are in [contracts/CALLS.md](contracts/CALLS.md#mandate-an-agent-that-may-only-sell).
 
 ## Two sides of the table
 

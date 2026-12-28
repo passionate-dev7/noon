@@ -7,6 +7,7 @@
 // works out the price and every fill again with its own code, and compares the
 // result with what the claim transactions actually moved. A sealed order must hash
 // to its seal, and the bond of one that never opened must still be in the contract.
+// mandate.json is a sale made by an agent from an account it cannot empty.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { sealHash, strkey, u32 } from "./seal.mjs";
@@ -331,8 +332,67 @@ async function deployment(file, measured) {
   }
 }
 
+/** A sale an agent made from a mandate: who signed, what the terms allowed, what moved. */
+async function agentSale() {
+  console.log("\nmandate.json");
+  const run = read("mandate.json");
+  const val = await ledgerEntry(instanceKey(run.mandate));
+  const deployed = val?.contract_instance.executable.wasm;
+  check(deployed === run.wasm_hash, `mandate ${run.mandate} runs the recorded wasm`, deployed);
+  const wasm = new URL("target/wasm32v1-none/release/mandate.wasm", root);
+  if (existsSync(wasm)) {
+    const local = createHash("sha256").update(readFileSync(wasm)).digest("hex");
+    check(local === run.wasm_hash, "your local build matches it", local);
+  }
+  const fields = (map) => Object.fromEntries(map.map((e) => [e.key.symbol, e.val.map ? fields(e.val.map) : Object.values(e.val)[0]]));
+  const kept = fields(val?.contract_instance.storage.find((e) => e.key.vec?.[0].symbol === "Mandate")?.val.map ?? []);
+  check(
+    ["owner", "agent", "auction"].every((k) => kept[k] === run[k]) &&
+      kept.auction === record.short.id && kept.base === record.base.sac && kept.quote === record.quote.sac,
+    "it names the owner, the agent, the short auction and its pair",
+  );
+  check(Object.entries(run.terms).every(([k, v]) => String(kept.terms?.[k]) === v), "the terms on chain are the recorded ones", JSON.stringify(run.terms));
+  const [cap, bondCap, floor] = [run.terms.sell_cap, run.terms.bond_cap, run.terms.min_price].map(BigInt);
+  const seen = {};
+  let seal;
+  for (const step of run.steps) {
+    if (step.failed_tx) {
+      const tx = await getJson(`${HORIZON}/transactions/${step.failed_tx}`);
+      const { _embedded: ops } = await getJson(`${HORIZON}/transactions/${step.failed_tx}/operations`);
+      const [fn, , side, amount] = ops.records[0].parameters.slice(1).map((p) => scVal(p.value));
+      check(tx.successful === false && tx.source_account === run.agent, `${step.step}: failed on the ledger`, step.failed_tx);
+      check(fn === "order" && side === 1n && amount === cap + 1n, "it was a sale one unit above the cap", String(amount));
+      seen.failed = true;
+    }
+    if (!step.hash) continue;
+    const op = await operation(step);
+    if (!op.parameters) continue;
+    const [fn, ...args] = op.parameters.slice(1).map((p) => scVal(p.value));
+    const moves = op.asset_balance_changes ?? [];
+    if (fn === "seal") {
+      const [, round, hash, bond] = args;
+      seal = { round, hash };
+      check(op.source_account === run.agent && moves.length === 1 && moves[0].from === run.mandate && moves[0].to === run.auction, "the agent signed, the mandate paid the bond", String(bond));
+      check(bond <= bondCap && String(round) === run.round, "the bond is within its cap");
+    } else if (fn === "reveal") {
+      const [, , side, amount, limit, salt] = args;
+      check(op.source_account === run.agent && sealHash(run.auction, run.mandate, seal?.round, side, amount, limit, salt) === seal?.hash, "the agent opened the order it had sealed", seal?.hash);
+      check(side === 1n && amount <= cap && limit >= floor, "a sale within the terms", `${amount} at ${limit}`);
+    } else if (fn === "claim") {
+      const paid = moves.filter((c) => c.from === run.auction && c.to === run.mandate && c.asset_issuer === record.quote.issuer);
+      check(paid.length === 1 && String(stroops(paid[0].amount)) === run.received, "the dollars went to the mandate", run.received);
+    } else if (fn === "withdraw") {
+      check(op.source_account === run.owner && moves[0]?.from === run.mandate && moves[0]?.to === run.owner, "the owner took them out", moves[0]?.amount);
+    }
+    seen[fn] = true;
+  }
+  check(["failed", "seal", "reveal", "claim", "withdraw"].every((k) => seen[k]), "every part of the sale is recorded");
+}
+
 async function main() {
   await deployment("testnet.json", "measure.json");
+  record = read("testnet.json");
+  await agentSale();
   await deployment("testnet-v1.json", "measure-v1.json");
   const offers = await getJson(`${HORIZON}/accounts/${record.base.issuer}/offers`);
   check(

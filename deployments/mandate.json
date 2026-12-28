@@ -1,0 +1,71 @@
+{
+  "network": "testnet",
+  "run_at": "2026-12-28T12:23:42Z",
+  "wasm_hash": "ee5ef1bf22aec6a9f9c95bff104e5c1c6196c859ffee7e0d03a31997648822ca",
+  "mandate": "CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE",
+  "owner": "GB3C7SGDJAPB6DTQDULBGI67TSOANAY4JKS3QPL6ILHGR3Q7KNMXYFNB",
+  "agent": "GCAUGZLAIYVAHNJBP62WY7T4EE6HO5AH2XNWNHTLVBP25V647CO2BMSO",
+  "auction": "CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI",
+  "round": "33",
+  "terms": {
+    "sell_cap": "1000000000",
+    "bond_cap": "200000000",
+    "min_price": "10619938"
+  },
+  "sold": "1000000000",
+  "received": "1062419500",
+  "steps": [
+    {
+      "step": "the owner opens mandate CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE",
+      "hash": "3ff8eeed91821a58c1a51c743819384d9a6318e27e2232ec91dfd18c76614b1b"
+    },
+    {
+      "step": "the owner puts in 150 TESTEUR",
+      "hash": "37d780c0e03c46c8e530630850f78dcf8894cf87ca46bf52a8e9107194bd1bac"
+    },
+    {
+      "step": "the owner puts in 20 USDC for the bond",
+      "hash": "99fdd74cfa00d29c5fefd0f077217a7e198da7289873e980ee84d1970941adc2"
+    },
+    {
+      "step": "the agent tries to sell 100.0000001 euros",
+      "refused": "Error(Contract, #5)"
+    },
+    {
+      "step": "the agent sends that order anyway",
+      "failed_tx": "38177031612ff00452b7c5911e3b337ac3b241f1c42d44b193f53ae4af7187e3"
+    },
+    {
+      "step": "the agent tries to sell under the owner's limit",
+      "refused": "Error(Contract, #4)"
+    },
+    {
+      "step": "the agent tries to buy",
+      "refused": "Error(Contract, #3)"
+    },
+    {
+      "step": "the agent tries to pay itself 1 TESTEUR",
+      "refused": "Error(Contract, #2)"
+    },
+    {
+      "step": "the agent seals the sale of 100 euros",
+      "hash": "a3a3f418e825070ae85b843aa4a081f926373ae6fefbf512edf3a01c90be1687"
+    },
+    {
+      "step": "the agent opens it in the reveal window",
+      "hash": "3ab7a3633a838d8531bac340080e342cb5e245eee1771b2e73b87eb1024ab790"
+    },
+    {
+      "step": "a maker buys 100 euros",
+      "hash": "8233bd3b7c204265745ea47b17e5eb96e608cf3be86a202c22f42230b9b70835"
+    },
+    {
+      "step": "anyone claims for the mandate, the dollars land in it",
+      "hash": "1da302ba278cbd54e480734e1ca4deb3eb3b140c8e827fb59b4ccde1599d20ea"
+    },
+    {
+      "step": "the owner takes the dollars out",
+      "hash": "1741ad14037e6ea819bdd6aaf307d731d56f5a913ff303e653801655ddb969b7"
+    }
+  ]
+}

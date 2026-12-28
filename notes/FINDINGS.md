@@ -135,6 +135,31 @@ Reviewed on 2026-12-28 before it was deployed. The suites above ran again on thi
 - Random sessions with sealed, abandoned and open orders against a model: what stays in the contract is the abandoned bonds and rounding dust.
 - Whether an attacker can fill the ledgers of a REVEAL phase to keep others from opening was not run.
 
+## Mandate, the agent's account
+
+Reviewed on 2026-12-28 before the recorded deployment. Tests: `contracts/mandate/src/test.rs`. The signatures in them go through the host's own check, nothing is mocked.
+
+| id | severity | what | now |
+|---|---|---|---|
+| A-01 | Critical | the agent can send the sell cap to the auction without an order | fixed before release |
+| A-02 | Medium | the agent can make a withdrawal of the full balance fail | the owner sets the caps to 0 first |
+| A-03 | Low | a signed call that was never sent can be sent later by anyone | signatures of about a minute |
+
+### A-01 Critical: money out ahead of its order
+- Steps: the agent signs a tree whose outer call is `transfer(mandate, auction, X)` with an `order` for X listed inside it, then sends only the transfer. The first version added up both calls and saw a balance of zero. The network checks the signature at the outer call and does not require the inner one to run.
+- Effect: X stays in the auction with no order behind it, and nobody can take it out.
+- Fix: the outer call must be the auction's. Test: `a_transfer_cannot_go_out_ahead_of_its_order`, seen red on the first version.
+
+### A-02 Medium: a withdrawal that keeps failing
+- An order for 1 euro that lands just before `withdraw` leaves the balance 1 short, so the transfer fails. `set_terms` does not depend on the balance: set the caps to 0, then withdraw.
+
+### Attacks on the mandate that failed
+- Another signer, the old agent after a change, a call to `__check_auth` from outside.
+- A buy, a limit one unit under the lowest price, one unit over a cap, two orders or cancel and order again to pass the cap.
+- A transfer to another address, of another token or amount, an approval, a burn, a contract deployment.
+- A sealed order that hides a buy, a larger sale or a lower limit: refused when it opens.
+- Several signatures in one transaction: each reads what the one before used.
+
 ## UNPROVEN
 
 - Archived entries were tested on the local host only, not restored on the network.
