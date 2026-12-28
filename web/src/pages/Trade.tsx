@@ -338,6 +338,9 @@ export function Trade() {
                   opens.
                 </p>
                 <p className="small">This browser holds the only copy of a sealed order. Come back in the reveal window, or the bond is lost.</p>
+                <p className="small">
+                  An agent can open it for you without holding your money. <a href="#/agent">See how a mandate works.</a>
+                </p>
               </>
             )}
             <p className="muted small">

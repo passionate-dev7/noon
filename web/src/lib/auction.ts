@@ -107,13 +107,20 @@ export const newId = () => crypto.getRandomValues(new BigUint64Array(1))[0];
 
 export const placeOrder = (signer: Signer, id: string, side: number, amount: bigint, limit: bigint, progress?: Progress) =>
   invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit), u64(newId())], progress);
+export const sealArgs = (who: string, round: bigint, hash: Uint8Array, bond: bigint, order: bigint) => [
+  addr(who),
+  u64(round),
+  nativeToScVal(hash, { type: 'bytes' }),
+  i128(bond),
+  u64(order),
+];
 export const seal = (signer: Signer, id: string, round: bigint, hash: Uint8Array, bond: bigint, order: bigint, progress?: Progress) =>
-  invoke(signer, id, 'seal', [addr(signer.address), u64(round), nativeToScVal(hash, { type: 'bytes' }), i128(bond), u64(order)], progress);
+  invoke(signer, id, 'seal', sealArgs(signer.address, round, hash, bond, order), progress);
 export const reveal = (signer: Signer, id: string, order: bigint, h: Hidden, progress?: Progress) =>
   invoke(signer, id, 'reveal', revealArgs(signer.address, order, h), progress);
 /** Simulation only, like simulateOrder. */
 export const simulateReveal = (id: string, who: string, order: bigint, h: Hidden) => view<bigint>(id, 'reveal', revealArgs(who, order, h));
-const revealArgs = (who: string, order: bigint, h: Hidden) => [
+export const revealArgs = (who: string, order: bigint, h: Hidden) => [
   addr(who),
   u64(order),
   u32(h.side),

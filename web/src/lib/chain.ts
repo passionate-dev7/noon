@@ -12,6 +12,7 @@ import {
   xdr,
 } from '@stellar/stellar-sdk';
 import { FRIENDBOT, HORIZON_TESTNET, PASSPHRASE, RPC_URL } from '../config.ts';
+import { toDecimal } from './depth.ts';
 import { UserError, explain } from './errors.ts';
 
 export const server = new rpc.Server(RPC_URL);
@@ -142,6 +143,9 @@ async function waitLedger(hash: string): Promise<unknown> {
   );
 }
 
+/** A contract operation that already carries its authorization, such as an account contract's. */
+export const operate = (signer: Signer, op: xdr.Operation, progress?: Progress) => postTx(signer, [op], true, progress);
+
 export function invoke(
   signer: Signer,
   contract: string,
@@ -149,8 +153,7 @@ export function invoke(
   args: xdr.ScVal[],
   progress?: Progress,
 ) {
-  const op = Operation.invokeContractFunction({ contract, function: fn, args });
-  return postTx(signer, [op], true, progress);
+  return operate(signer, Operation.invokeContractFunction({ contract, function: fn, args }), progress);
 }
 
 /** Trustlines for every asset in one transaction. */
@@ -205,6 +208,12 @@ export function sellForXlm(signer: Signer, asset: Asset, amount: string) {
     destMin: '0.0000001',
   });
   return postTx(signer, [op], false);
+}
+
+/** Hands back what is left of a test token for XLM. A holder with none is skipped. */
+export async function sellBack(signer: Signer, token: string, asset: Asset) {
+  const left = await balance(token, signer.address);
+  if (left) await sellForXlm(signer, asset, toDecimal(left));
 }
 
 // asked over RPC: a Horizon 404 for a new account would show up as a console error

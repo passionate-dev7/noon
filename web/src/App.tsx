@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Agent } from './pages/Agent.tsx';
 import { Today } from './pages/Today.tsx';
 import { Try } from './pages/Try.tsx';
 import { Trade } from './pages/Trade.tsx';
@@ -7,6 +8,7 @@ const ROUTES: { path: string; label: string; page: () => React.JSX.Element }[] =
   { path: '', label: 'Today', page: Today },
   { path: 'try', label: 'Try it', page: Try },
   { path: 'trade', label: 'Trade', page: Trade },
+  { path: 'agent', label: 'Agent', page: Agent },
 ];
 
 const current = () => location.hash.replace(/^#\/?/, '');

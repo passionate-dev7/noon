@@ -1,7 +1,7 @@
 // One full short round, played from the browser by five throwaway testnet accounts.
 import { Keypair } from '@stellar/stellar-sdk';
 import * as a from './auction.ts';
-import { balance, buyWithXlm, friendbot, keypairSigner, sellForXlm, trust, type Signer } from './chain.ts';
+import { balance, buyWithXlm, friendbot, keypairSigner, sellBack, trust, type Signer } from './chain.ts';
 import { UNIT, toDecimal } from './depth.ts';
 import { CODES, UserError, errorCode } from './errors.ts';
 import { money, percent, price } from './format.ts';
@@ -171,12 +171,7 @@ export async function playRound(id: string, log: Log) {
     });
   }
   // testnet dollars are scarce, so hand them back for the next visitor
-  await Promise.all(
-    players.map(async (s) => {
-      const left = await balance(config.quote, s.address);
-      if (left) await sellForXlm(s, quote, toDecimal(left));
-    }),
-  );
+  await Promise.all(players.map((s) => sellBack(s, config.quote, quote)));
   log({ text: 'The test dollars are sold back for XLM, ready for the next visitor.' });
   log({ text: 'Done. Every order was paid from the contract at the same price.' });
 }

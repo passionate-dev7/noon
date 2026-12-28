@@ -40,5 +40,20 @@ function read(): Deployment | null {
 }
 
 export const DEPLOYMENT = read();
+
+/** The agent's sale that run/mandate.mjs recorded, with the transactions it made and the one it was refused. */
+export type MandateRun = {
+  run_at: string;
+  wasm_hash: string;
+  mandate: string;
+  agent: string;
+  auction: string;
+  terms: { sell_cap: string; bond_cap: string; min_price: string };
+  sold: string;
+  received: string;
+  steps: { step: string; hash?: string; refused?: string; failed_tx?: string }[];
+};
+const mandateFiles = import.meta.glob<{ default: MandateRun }>('../../deployments/mandate.json', { eager: true });
+export const MANDATE_RUN = Object.values(mandateFiles)[0]?.default ?? null;
 export const LOAD_ERROR =
   'Could not load contract addresses: this build found none in deployments/testnet.json. Build again from a full checkout of the repository.';
