@@ -172,7 +172,7 @@ export function Home() {
   return (
     <>
       <Wrap className="grid items-start gap-x-14 gap-y-12 pt-14 pb-20 lg:grid-cols-[1fr_470px] lg:pt-20 lg:pb-24">
-        <div className="lg:self-center">
+        <div className="lg:pt-20">
           <h1 className="text-[44px] leading-[1.08] font-normal tracking-[-0.02em] text-balance sm:text-[56px] lg:text-[60px]">One price for the euro. Every noon.</h1>
           <p className="mt-6 max-w-[44ch] text-lg leading-[1.6] text-muted-foreground">One auction a day on Stellar, at 12:00 UTC. Everyone who trades gets the same price.</p>
           <div className="mt-8 flex flex-wrap gap-3">
