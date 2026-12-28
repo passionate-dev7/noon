@@ -195,14 +195,14 @@ export async function buyWithXlm(signer: Signer, wants: { asset: Asset; amount: 
   );
   return submit(signer, ops, false, progress);
 }
-/** Sells an asset on the testnet exchange, taking no less than 1 XLM: the point is to return it. */
+/** Sells an asset on the testnet exchange at any price: the point is to hand test money back. */
 export function sellForXlm(signer: Signer, asset: Asset, amount: string) {
   const op = Operation.pathPaymentStrictSend({
     sendAsset: asset,
     sendAmount: amount,
     destination: signer.address,
     destAsset: Asset.native(),
-    destMin: '1',
+    destMin: '0.0000001',
   });
   return submit(signer, [op], false);
 }
