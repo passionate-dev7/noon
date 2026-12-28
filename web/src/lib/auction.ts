@@ -1,6 +1,7 @@
 import { Asset, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { addr, i128, invoke, server, u32, u64, view, withTimeout, type Progress, type Signer } from './chain.ts';
 import { errorCode } from './errors.ts';
+import type { SizeRun } from '../config.ts';
 import { clearedRound, placedOrders, type Event, type Placed } from './events.ts';
 export type { Placed };
 
@@ -124,6 +125,17 @@ export async function lastCleared(contracts: string[]) {
     if (r) return { ...found, id, result: r };
   }
   return null;
+}
+
+/** The recorded large round: its price from the contract, its book from the events while RPC still has them. */
+export async function recordedRound(run: SizeRun) {
+  const r = await result(run.auction, 0n);
+  if (!r) return null;
+  const found = await events(run.auction, Date.parse(run.run_at) / 1000 - 1800).then(
+    (e) => clearedRound(e, 0n),
+    () => null,
+  );
+  return { id: run.auction, round: 0n, result: r, orders: found?.orders ?? [], tx: run.steps.find((s) => s.step.startsWith('clear '))!.hash };
 }
 
 export const orders = async (contract: string, since: number) => placedOrders(await events(contract, since));

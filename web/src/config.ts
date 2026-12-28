@@ -6,7 +6,17 @@ export const HORIZON_TESTNET = 'https://horizon-testnet.stellar.org';
 export const FRIENDBOT = 'https://friendbot.stellar.org';
 export const EXPLORER = 'https://stellar.expert/explorer/testnet';
 
-export type Deployment = { daily: string; short: string };
+/** The 100,000 euro round that scripts/size.sh ran, as recorded and checked by scripts/verify.mjs. */
+export type SizeRun = {
+  auction: string;
+  run_at: string;
+  sold: string;
+  steps: { step: string; hash: string }[];
+  fills: { address: string; filled: string; testeur: string; usdc: string; claim_tx: string }[];
+  reference: { start_price: string; mainnet_loss: number; mainnet_ledgers: number[] };
+};
+
+export type Deployment = { daily: string; short: string; sizeRun?: SizeRun };
 
 // resolved at build time; absent until the contracts are deployed
 const files = import.meta.glob<{ default: Record<string, unknown> }>('../../deployments/testnet.json', { eager: true });
@@ -24,7 +34,8 @@ function read(): Deployment | null {
   };
   const daily = pick('auction', 'daily', 'auction_daily');
   const short = pick('demo', 'short', 'auction_short', 'auction_demo');
-  return daily || short ? { daily: (daily ?? short)!, short: (short ?? daily)! } : null;
+  const sizeRun = json.size_run as SizeRun | undefined;
+  return daily || short ? { daily: (daily ?? short)!, short: (short ?? daily)!, sizeRun } : null;
 }
 
 export const DEPLOYMENT = read();

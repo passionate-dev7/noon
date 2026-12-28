@@ -19,7 +19,7 @@ export function Today() {
           compete to fill what is left over. Everyone who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
         </p>
       </div>
-      {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} />}
+      {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} run={DEPLOYMENT.sizeRun} />}
       <section className="panel" aria-labelledby="book-h">
         <h2 id="book-h">The daily auction</h2>
         {!DEPLOYMENT ? (
