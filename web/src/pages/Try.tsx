@@ -26,6 +26,13 @@ async function start(id: string) {
   run.redraw();
 }
 
+const CAST = [
+  ['The treasurer', 'Seals a sale of 1,000 euros and opens it after the cutoff.'],
+  ['The importer', 'Buys 300 euros in the open.'],
+  ['The walker', 'Seals an order, never opens it and loses the bond.'],
+  ['Two makers', 'Compete to buy the rest.'],
+];
+
 export function Try() {
   const [, setVersion] = useState(0);
   run.redraw = () => setVersion((v) => v + 1);
@@ -35,13 +42,7 @@ export function Try() {
     <>
       <div className="intro">
         <h1>Play a whole round.</h1>
-        <p>
-          Your browser makes five throwaway testnet accounts: a treasurer who seals the sale of 1,000 euros and opens it after the cutoff, an
-          importer who buys 300 openly, a walker who seals an order, never opens it and loses the bond, and two makers who compete for the rest.
-          No wallet and no sign-up. It takes four to six minutes; keep this tab open. A bond is 1% of the sealed size. After quiet rounds the
-          price window and the bond grow, so your browser first trades 1,000 euros between two orders of its own to bring them back, which adds
-          up to four minutes.
-        </p>
+        <p>Your browser plays five people on testnet. No wallet and no sign-up. It takes four to six minutes, so keep this tab open.</p>
       </div>
       {!DEPLOYMENT ? (
         <p className="bad">{LOAD_ERROR}</p>
@@ -51,7 +52,8 @@ export function Try() {
             <h2 id="run-h">The round</h2>
             <p className="muted">
               This runs on a <ContractLink id={DEPLOYMENT.short}>copy of the auction with short rounds</ContractLink>. The euro is TESTEUR, our
-              own test asset; the dollar is Circle's testnet USDC.
+              own test asset; the dollar is Circle's testnet USDC. A bond is 1% of the sealed size. After quiet rounds the price window and the bond grow, so
+              your browser first trades 1,000 euros between two orders of its own to bring them back. That adds up to four minutes.
             </p>
             <button
               type="button"
@@ -64,6 +66,16 @@ export function Try() {
             >
               {run.busy ? 'Round running' : run.lines.length ? 'Run another round' : 'Run a round'}
             </button>
+            {run.lines.length === 0 && (
+              <dl className="cast">
+                {CAST.map(([who, does]) => (
+                  <div key={who}>
+                    <dt>{who}</dt>
+                    <dd>{does}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <ol className="log" aria-live="polite">
               {run.lines.map((l, i) => (
                 <li key={i} className={l.bad ? 'bad' : undefined}>

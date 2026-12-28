@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CLEAR, SELL, lastCleared } from '../lib/auction.ts';
 import { money, price } from '../lib/format.ts';
+import { Link } from '../router.tsx';
 import { Book } from './Book.tsx';
 import { ContractLink, TxLink } from './TxLink.tsx';
 
@@ -24,7 +25,7 @@ export function LastRound({ daily, shortRounds }: { daily: string; shortRounds: 
       ) : round === undefined ? (
         <p className="muted">Reading the last cleared round from testnet.</p>
       ) : round === null ? (
-        <p className="muted">No round traded in the last week. <a href="#/try">Run one now.</a></p>
+        <p className="muted">No round traded in the last week. <Link to="/try">Run one now.</Link></p>
       ) : (
         <>
           <p className="loss">

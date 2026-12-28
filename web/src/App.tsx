@@ -1,60 +1,115 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { Replay } from './components/Replay.tsx';
+import { ContractLink } from './components/TxLink.tsx';
+import { DEPLOYMENT, LOAD_ERROR } from './config.ts';
+import { PAGES } from './pages.ts';
 import { Agent } from './pages/Agent.tsx';
-import { Today } from './pages/Today.tsx';
-import { Try } from './pages/Try.tsx';
+import { Cost } from './pages/Cost.tsx';
+import { Home } from './pages/Home.tsx';
+import { HowItWorks } from './pages/HowItWorks.tsx';
+import { Rounds } from './pages/Rounds.tsx';
 import { Trade } from './pages/Trade.tsx';
+import { Try } from './pages/Try.tsx';
+import { Link, usePath } from './router.tsx';
 
-const ROUTES: { path: string; label: string; page: () => React.JSX.Element }[] = [
-  { path: '', label: 'Today', page: Today },
-  { path: 'try', label: 'Try it', page: Try },
-  { path: 'trade', label: 'Trade', page: Trade },
-  { path: 'agent', label: 'Agent', page: Agent },
+const NAV = [
+  ['/how-it-works', 'How it works'],
+  ['/cost', 'What selling costs'],
+  ['/replay', 'A round, replayed'],
+  ['/rounds', 'Rounds'],
+  ['/trade', 'Trade'],
+  ['/agent', 'Agent'],
 ];
 
-const current = () => location.hash.replace(/^#\/?/, '');
+function page(path: string) {
+  if (path === '/how-it-works') return <HowItWorks />;
+  if (path === '/cost') return <Cost />;
+  if (path === '/replay') return DEPLOYMENT?.sizeRun ? <Replay run={DEPLOYMENT.sizeRun} /> : <p className="bad">{LOAD_ERROR}</p>;
+  if (path === '/rounds') return <Rounds />;
+  if (path === '/trade') return <Trade />;
+  if (path === '/agent') return <Agent />;
+  if (path === '/try') return <Try />;
+  return <Home />;
+}
+
+const Links = ({ path }: { path: string }) =>
+  NAV.map(([to, label]) => (
+    <Link key={to} to={to} aria-current={path === to ? 'page' : undefined}>
+      {label}
+    </Link>
+  ));
 
 export function App() {
-  const [path, setPath] = useState(current);
-  const main = useRef<HTMLElement>(null);
-  const route = ROUTES.find((r) => r.path === path) ?? ROUTES[0];
+  const asked = usePath();
+  const path = PAGES.some((p) => p.path === asked) ? asked : '/';
+  const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const on = () => {
-      setPath(current());
-      window.scrollTo(0, 0);
-      main.current?.focus({ preventScroll: true });
-    };
-    window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
-  }, []);
-  useEffect(() => {
-    document.title = route.path ? `${route.label} · Noon` : 'Noon: one euro price a day on Stellar';
-  }, [route]);
-  const Page = route.page;
-
+    document.title = PAGES.find((p) => p.path === path)!.title;
+    if (menu.current?.matches(':popover-open')) menu.current.hidePopover();
+  }, [path]);
   return (
     <>
-      <header className="masthead">
-        <a className="brand" href="#/">
-          Noon
-        </a>
-        <nav aria-label="Main">
-          {ROUTES.map((r) => (
-            <a key={r.path} href={`#/${r.path}`} aria-current={r === route ? 'page' : undefined}>
-              {r.label}
-            </a>
-          ))}
-        </nav>
-        <span className="net">Stellar testnet</span>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+      <header className="top">
+        <div className="wrap">
+          <Link className="brand" to="/">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="9" r="8" fill="#ffd21f" />
+              <path d="M10.5 9h3v12h-3zM0 20h24v3H0z" />
+            </svg>
+            Noon
+          </Link>
+          <nav aria-label="Main">
+            <Links path={path} />
+          </nav>
+          <Link className="btn ink" to="/try">
+            Try it
+          </Link>
+          <button type="button" className="menu-button" popoverTarget="menu">
+            Menu
+          </button>
+          <div id="menu" popover="auto" ref={menu}>
+            <nav aria-label="Menu">
+              <Links path={path} />
+            </nav>
+          </div>
+        </div>
       </header>
-      <main ref={main} tabIndex={-1}>
-        <Page />
+      <main id="main" tabIndex={-1} className={path === '/' ? 'home' : 'wrap'}>
+        {page(path)}
       </main>
       <footer>
-        <p>
-          Open orders are public, sealed ones until they are revealed. Everyone sees the leftover size before the price is set. A limit protects
-          you from a bad price, not from being seen.
-        </p>
-        <p>Auctions run on testnet. Mainnet figures are read only.</p>
+        <div className="wrap">
+          <p className="close">See you at noon.</p>
+          <nav aria-label="Footer">
+            <div>
+              <h2>Learn</h2>
+              <Link to="/how-it-works">How it works</Link>
+              <Link to="/cost">What selling costs</Link>
+              <Link to="/replay">A round, replayed</Link>
+            </div>
+            <div>
+              <h2>Use</h2>
+              <Link to="/try">Try it</Link>
+              <Link to="/trade">Trade</Link>
+              <Link to="/agent">Agent</Link>
+            </div>
+            <div>
+              <h2>Check</h2>
+              <Link to="/rounds">Rounds</Link>
+              <a href="https://github.com/passionate-dev7/noon" target="_blank" rel="noreferrer">
+                Source
+              </a>
+              {DEPLOYMENT && <ContractLink id={DEPLOYMENT.daily}>Auction contract</ContractLink>}
+            </div>
+          </nav>
+          <p className="fine">
+            Open orders are public, sealed ones until they are revealed. Everyone sees the leftover size before the price is set. A limit
+            protects you from a bad price, not from being seen. Auctions run on testnet. Mainnet figures are read only.
+          </p>
+        </div>
       </footer>
     </>
   );

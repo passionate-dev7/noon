@@ -53,9 +53,9 @@ export function Replay({ run }: { run: SizeRun }) {
   ];
 
   return (
-    <section className="panel replay" aria-labelledby="replay-h">
+    <section className="replay" aria-labelledby="replay-h">
       <div className="replay-head">
-        <h2 id="replay-h">{euros(r.sold)} euros sold in one auction, replayed</h2>
+        <h1 id="replay-h">{euros(r.sold)} euros, sold in one round</h1>
         <div className="actions">
           <button type="button" className="btn" disabled={stage === LAST} onClick={() => setPlaying(!playing)}>
             {playing ? 'Pause' : 'Play'}
@@ -73,7 +73,7 @@ export function Replay({ run }: { run: SizeRun }) {
         </div>
       </div>
       <p className="ours">
-        Every account in this round is ours, and we chose the bids. No market maker has agreed to quote here. Recorded on testnet,{' '}
+        A replay of our testnet round. Every account in it is ours, and we chose the bids. Recorded{' '}
         {run.run_at.slice(0, 10)}, on <ContractLink id={run.auction}>its own auction</ContractLink>.
       </p>
       <ol className="stages">
@@ -135,13 +135,13 @@ export function Replay({ run }: { run: SizeRun }) {
           {result && (
             <dl className="versus">
               <div>
-                <dt>This round</dt>
+                <dt>This testnet round, with bids we chose</dt>
                 <dd>
                   <strong>{percent(r.lost)}</strong> below the mainnet rate, {money(r.got)} USDC
                 </dd>
               </div>
               <div>
-                <dt>Best split across mainnet venues</dt>
+                <dt>The same size on mainnet, quoted that day</dt>
                 <dd>
                   <strong>{percent(r.mainnetLost)}</strong> below, {money(r.mainnet)} USDC
                 </dd>

@@ -13,6 +13,7 @@ import { drop, keep, stored, type Stored } from '../lib/hidden.ts';
 import { useLive } from '../lib/live.ts';
 import { bondFor, sealHash, type Hidden } from '../lib/seal.ts';
 import { connectWallet, disconnectWallet } from '../lib/wallet.ts';
+import { Link } from '../router.tsx';
 
 const PAST = 12;
 const WEEK = 6 * 86_400;
@@ -339,7 +340,7 @@ export function Trade() {
                 </p>
                 <p className="small">This browser holds the only copy of a sealed order. Come back in the reveal window, or the bond is lost.</p>
                 <p className="small">
-                  An agent can open it for you without holding your money. <a href="#/agent">See how a mandate works.</a>
+                  An agent can open it for you without holding your money. <Link to="/agent">See how a mandate works.</Link>
                 </p>
               </>
             )}

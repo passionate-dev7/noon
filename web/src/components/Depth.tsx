@@ -54,8 +54,9 @@ export function Depth() {
 
   return (
     <section className="panel" aria-labelledby="depth-h">
-      <h2 id="depth-h">What selling euros costs on Stellar mainnet right now</h2>
-      <p className="muted">Pick how many EURC to turn into USDC. Read live, nothing is signed or sent.</p>
+      <h2 id="depth-h" className="sr">
+        Pick a size
+      </h2>
       <div className="sizes">
         {SIZES.map((s) => (
           <button key={s} type="button" className="seg" aria-pressed={s === size} onClick={() => setSize(s)}>
