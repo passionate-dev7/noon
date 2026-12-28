@@ -9,11 +9,25 @@ export CARGO_TARGET_DIR="$PWD/target/book-scratch" PROPTEST_MAX_SHRINK_ITERS=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -R Cargo.toml Cargo.lock rust-toolchain.toml contracts "$work"/
-src="$work/contracts/auction/src/lib.rs"
-cp "$src" "$work/orig"
 survived=0
 
-check() { (cd "$work" && timeout 900 cargo test --release -p auction 2>&1); }
+contract() { # auction or mandate
+  crate=$1
+  src="$work/contracts/$crate/src/lib.rs"
+  cp "$src" "$work/orig"
+}
+check() { (cd "$work" && timeout 900 cargo test --release -p "$crate" 2>&1); }
+untouched() {
+  cp "$work/orig" "$src"
+  if out=$(check); then
+    echo "GREEN  untouched $crate"
+    grep -E '^test result' <<<"$out" | head -1 | sed 's/^/         /'
+  else
+    echo "$out" | tail -20
+    exit 1
+  fi
+}
+contract auction
 
 only=${1:-}
 break_one() { # name, exact source text, replacement
@@ -149,12 +163,65 @@ break_one "S13 a REVEAL phase too short to use is refused" \
   '|| (1..MIN_REVEAL_SECS).contains(&reveal_secs)' \
   ''
 
-cp "$work/orig" "$src"
-if out=$(check); then
-  echo "GREEN  untouched source"
-  grep -E '^test result' <<<"$out" | head -1 | sed 's/^/         /'
-else
-  echo "$out" | tail -20
-  exit 1
-fi
+untouched
+
+contract mandate
+break_one "A1 nobody signs but the agent" \
+  'env.custom_account().delegate_auth(&mandate.agent);' \
+  ''
+break_one "A2 the agent only sells" \
+  'if side != SELL {' \
+  'if side > SELL {'
+break_one "A3 no order under the lowest price" \
+  'if limit < mandate.terms.min_price {' \
+  'if limit < 0 {'
+break_one "A4 no more than the cap in a round" \
+  'amount > mandate.terms.sell_cap - used.sold' \
+  'amount > mandate.terms.sell_cap'
+break_one "A5 no more bonds at risk than their cap" \
+  'bond > mandate.terms.bond_cap - used.bonded' \
+  'bond > mandate.terms.bond_cap'
+break_one "A6 the caps are counted from call to call" \
+  'env.storage().instance().set(&Key::Used, &used);' \
+  ''
+break_one "A7 the caps come back with the next round" \
+  '.filter(|used: &Used| used.round == round)' \
+  ''
+break_one "A8 the transfer goes to the auction only" \
+  'if to != mandate.auction || moved != amount {' \
+  'if moved != amount {'
+break_one "A9 the outer call is the auction, not a token" \
+  'Some(Context::Contract(call)) if call.contract == mandate.auction => call,' \
+  'Some(Context::Contract(call)) => call,'
+break_one "A10 the transfer is what the order locks" \
+  'if to != mandate.auction || moved != amount {' \
+  'if to != mandate.auction {'
+break_one "A11 only the known calls of the auction" \
+  '} else if is(env, &call, "cancel") {' \
+  '} else if !is(env, &call, "") {'
+break_one "A12 the call inside is a transfer" \
+  '|| !is(env, &inner, "transfer")' \
+  ''
+break_one "A13 a sealed order is checked when it opens" \
+  '            args(env, &call)?;
+        Some((
+            &mandate.base,
+            sale(mandate, &mut used, side, amount, limit)?,
+        ))' \
+  '            args(env, &call)?;
+        let _ = (side, limit);
+        Some((&mandate.base, amount))'
+break_one "A14 only the owner sets the terms" \
+  'mandate.owner.require_auth();' \
+  ''
+break_one "A15 only the owner withdraws" \
+  'load(&env).owner.require_auth();' \
+  ''
+break_one "A16 a sale is above zero" \
+  'if amount <= 0 || amount > mandate.terms.sell_cap' \
+  'if amount > mandate.terms.sell_cap'
+break_one "A17 the transfer is of the token the order locks" \
+  'if inner.contract != *asset || ' \
+  'if '
+untouched
 exit $survived

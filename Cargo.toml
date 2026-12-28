@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["contracts/auction"]
+members = ["contracts/auction", "contracts/mandate"]
 
 [workspace.dependencies]
 soroban-sdk = "=30.0.0"
 
-# release wasm for the auction
+# release wasm for the contracts
 [profile.release]
 opt-level = "z"
 overflow-checks = true
