@@ -3,12 +3,12 @@
   "passphrase": "Test SDF Network ; September 2015",
   "rpc": "https://soroban-testnet.stellar.org",
   "horizon": "https://horizon-testnet.stellar.org",
-  "deployed_at": "2026-12-27T20:55:32Z",
-  "wasm_hash": "4e20fbbbbf1604d0e7ef5d062a2339ddcd8703a6d23f0b3f13213826fe48cc85",
+  "deployed_at": "2026-12-28T10:41:42Z",
+  "wasm_hash": "be437041ece48e77ec050f766837ad0dfdb4fb1cae433c5f63f3df0f6592ce97",
   "base": {
     "code": "TESTEUR",
-    "issuer": "GABVA5H3J7KV3L6FQVIR7P42SWWIV2TENWAHEXWZPXWLMLJJKEKZJNCD",
-    "sac": "CC7IFJNGLUPQDFIZGL42OWMKY5I6QUYTMNZX3YBOKC6J6SHUZ3ZHKUIT",
+    "issuer": "GDXCMTHMAWGXHRG5RG2O3IMXNSEQVKNM3OU7SL6HHAILND5UHX5HZLFW",
+    "sac": "CC4VMTL6OLVZFVSOAATF7N7I53C7NGM72CJNZVVJO6DQZCA6KEEYKOS5",
     "test_asset": true,
     "note": "our own test euro, not Circle EURC",
     "offer_xlm_per_unit": "0.1"
@@ -19,90 +19,100 @@
     "sac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
   },
   "daily": {
-    "id": "CCFNQJDBQTSSIG6CQKMDYZMVETIG5GFWJELFGMRNCGVQDER3JPNZ4HWK",
-    "deploy_tx": "1c977b86ceebf3f97dabc9d1c08524b5178c83deb3a76c123a164001369c6652",
+    "id": "CD2LC7RQRX2CLORZMHTYZUVV73D7WNBBJ3P5BVNNUKPC4CDQBUF3Q4YI",
+    "deploy_tx": "f52ec2e1c0e1b1925cf6e43ae95afdbeb09719d1b7ad7e410b392dd1e2a0e4fd",
     "period_secs": 86400,
     "order_secs": 79200,
+    "reveal_secs": 1800,
     "imbalance_secs": 3600,
-    "start_price": "10670000",
+    "start_price": "10654000",
     "tick_bps": 1
   },
   "short": {
-    "id": "CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW",
-    "deploy_tx": "e0326ca943cd56d4b27867eea49a1250f22a17cd862f098ecdbb61ca703e7708",
+    "id": "CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI",
+    "deploy_tx": "13ce5de0dda6f68958b1d093cbf73119d9b53eb895bf973e5ebb980f044ed0ad",
     "period_secs": 180,
-    "order_secs": 100,
-    "imbalance_secs": 60,
-    "start_price": "10670000",
+    "order_secs": 75,
+    "reveal_secs": 45,
+    "imbalance_secs": 50,
+    "start_price": "10654000",
     "tick_bps": 1
   },
   "start_price_source": {
     "request": "https://horizon.stellar.org/paths/strict-send?source_asset_type=credit_alphanum4&source_asset_code=EURC&source_asset_issuer=GDHU6WRG4IEQXM5NZ4BMPKOXHW76MZM4Y2IEMFDVXBSDP6SJY4ITNPP2&source_amount=100&destination_assets=USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
-    "ledger": 66222681,
+    "ledger": 66232597,
     "network": "mainnet, read only"
   },
   "steps": [
     {
       "step": "deploy the TESTEUR asset contract",
-      "hash": "8891d2cbbc065963a39c8d20a4d31c1dbeae6d072e4f250a154a697c24de5f8e"
+      "hash": "4ed91a256053b8f50623b9f414444aa7a4fc0900365b4d7220c2d0ddb57b86c1"
     },
     {
       "step": "issuer offers TESTEUR at 0.1 XLM",
-      "hash": "1b0ccb23fa688609895618b7456174d08c795fa01b17aac921a0520b41a6a7ab"
+      "hash": "1af94df46db9f14b83156e372638584f6787f10ff91c32b56eb5a8ab3e51da67"
     },
     {
       "step": "deploy the daily auction",
-      "hash": "1c977b86ceebf3f97dabc9d1c08524b5178c83deb3a76c123a164001369c6652"
+      "hash": "f52ec2e1c0e1b1925cf6e43ae95afdbeb09719d1b7ad7e410b392dd1e2a0e4fd"
     },
     {
       "step": "deploy the short-round auction",
-      "hash": "e0326ca943cd56d4b27867eea49a1250f22a17cd862f098ecdbb61ca703e7708"
+      "hash": "13ce5de0dda6f68958b1d093cbf73119d9b53eb895bf973e5ebb980f044ed0ad"
     }
   ],
   "demo_run": {
-    "auction": "CAK2CGMFDCC53NHOBQZXP7MAJFXPD6U26J7V43URQZNVIAQBPMTYAMHB",
-    "run_at": "2026-12-27T21:01:00Z",
-    "clearing_price": "10659330",
+    "auction": "CA4FGI2TEADHUU4RVNFNVOHNSXXWZYANSOOWL7CURUAVCOCA44IKQHQX",
+    "run_at": "2026-12-28T10:49:05Z",
+    "clearing_price": "10643346",
     "steps": [
       {
         "step": "treasurer buys 1000 TESTEUR with XLM on the DEX",
-        "hash": "0782babe17317bd62ef6640902e07cc5650f5e71384568aac2e6f37f385b88b1"
+        "hash": "8e9d73812cb00c03b6820673dce1a40447ce8453626f2356896eec309792a68f"
       },
       {
-        "step": "treasurer buys 10 USDC with XLM on the DEX",
-        "hash": "8f888ef1c5832624e8e5118890a26d6a9a8ec8270155c3d5d2671dcbdc4e1262"
+        "step": "treasurer buys 12 USDC with XLM on the DEX",
+        "hash": "ae24002bd7e1e3bcd29cbe1d1a00e6c58af92b755fc33fe47e9f991fc0ae7198"
+      },
+      {
+        "step": "walker buys 2 USDC with XLM on the DEX",
+        "hash": "ce8feb09f200f8ad8c3664f21a7aac1c6cce5eeaed57e21d28a94919b19f90e9"
       },
       {
         "step": "importer buys 400 USDC with XLM on the DEX",
-        "hash": "7f8a1c647499aea95b88165a2a714da31bbe9b1bdbac0bb61e9caaf3fe79a30a"
+        "hash": "7a53543c3f41a4665d97246e7336b03058fea71671827176592835ca454a1606"
       },
       {
         "step": "holdout buys 50 TESTEUR with XLM on the DEX",
-        "hash": "17ecba065a5304e0fd6f5c57d03591238e2b07388ef7b2efbb60ac65237bfd8a"
+        "hash": "e9b670f3b1d72a4dc9e9a6ef170f490d7830d83149ccc674c83f3ff2edbe64aa"
       },
       {
         "step": "maker_a buys 800 USDC with XLM on the DEX",
-        "hash": "2509f36ea6626d1d18e6ca307d97c7633753ab099a317ec2e22683555d92d457"
+        "hash": "f2f95756990d4c0349facacc94ad668eaa57de4d321900dbc75d6d23ac61823c"
       },
       {
         "step": "maker_b buys 500 USDC with XLM on the DEX",
-        "hash": "2bd517c04566e17fe0d28c9a81a7e781d09aca2d6e4559d233ddb37e4152b750"
+        "hash": "ac52ae509a5660c3324f9827f31ce35d1edd1cb6d7d8fc7c8110f41932ac9840"
       },
       {
-        "step": "deploy auction CAK2CGMFDCC53NHOBQZXP7MAJFXPD6U26J7V43URQZNVIAQBPMTYAMHB",
-        "hash": "d2969c9e4882fafaa044607ba3a7a5414c4090e17bf0e6cff87653ab32eaa042"
+        "step": "deploy auction CA4FGI2TEADHUU4RVNFNVOHNSXXWZYANSOOWL7CURUAVCOCA44IKQHQX",
+        "hash": "938029d4f7d307f204e9c6f588c4404c53d2acd0ee80a09a1626c17eef854a59"
       },
       {
-        "step": "treasurer sells 1000, limit 10648660",
-        "hash": "20a5b85c814b18ace937d82d555b70712577d7e9764c8532ef8247123df38559"
+        "step": "treasurer seals an order, bond 106540000 USDC units",
+        "hash": "4f6dc618adb6e4b8bf7e024e227f0d1808b3ecf825d1063e8ef22cefbf203f32"
       },
       {
-        "step": "importer buys 300, limit 10680670",
-        "hash": "583964c3301bd2a13d60e66ee9b47f6494a34e92dd76d5a9990811f405cb706c"
+        "step": "importer buys 300, limit 10664654",
+        "hash": "d2a171a88ad56dadd38dd455aeb76068ed004e8663c69c3147852461818f297c"
       },
       {
-        "step": "holdout sells 50, limit 10691340",
-        "hash": "c56dae4744a24a3125515637c56af31c379aaba75aab17e0969607be6df40a26"
+        "step": "holdout sells 50, limit 10675308",
+        "hash": "35e9316e3dfefe78cd9e275d50179fec0a4e64cc182d8784ce4f2c01a2e46d00"
+      },
+      {
+        "step": "walker seals an order, bond 10654000 USDC units",
+        "hash": "4659ea4e165d2b6e41939875f0ceae41a0ce273ab5e8ef27e72b34e0b262055c"
       },
       {
         "step": "an id used twice by one trader",
@@ -117,16 +127,32 @@
         "refused": "Error(Contract, #8)"
       },
       {
+        "step": "a new order after the cutoff",
+        "refused": "Error(Contract, #5)"
+      },
+      {
+        "step": "a reveal with another size",
+        "refused": "Error(Contract, #14)"
+      },
+      {
+        "step": "treasurer reveals: sells 1000, limit 10632692",
+        "hash": "3366db798360f1e5755a6684c93515770d8db42b0197c58f650c03a9acc7eb6a"
+      },
+      {
+        "step": "a reveal after the reveal phase",
+        "refused": "Error(Contract, #5)"
+      },
+      {
         "step": "a maker above the whole other side",
         "refused": "Error(Contract, #7)"
       },
       {
-        "step": "maker_a buys up to 700, limit 10659330",
-        "hash": "a5f88ad9df9395a0dd33465a90138822762cf5880268fd77e15bbb9098eaa1ab"
+        "step": "maker_a buys up to 700, limit 10643346",
+        "hash": "1696e4f17ea9f6e22c9418ec41eab76aab1af2af0d6ddd5a238f61b73355ef20"
       },
       {
-        "step": "maker_b buys up to 400, limit 10664665",
-        "hash": "0541f4799dac58c84993ba6e8a57ba4ff98cd042df30bced78c80f7df4a33352"
+        "step": "maker_b buys up to 400, limit 10648673",
+        "hash": "66e63abed353017de9518a27baaccad634e68a97644f864a750499a7e728a200"
       },
       {
         "step": "a late order",
@@ -134,214 +160,224 @@
       },
       {
         "step": "clear round 0 (anyone may call)",
-        "hash": "347c51c51f8241869753b6070313c531b6726234ebae5454b24e7b551c096b47"
+        "hash": "0ae5a11935f81a7014fa4c1e66f2cdd60ee208594068a4cbf1dadafadb44b743"
       },
       {
         "step": "a second clear",
         "refused": "Error(Contract, #9)"
       },
       {
-        "step": "claim treasurer: filled 1000, gets 0 TESTEUR and 10659330000 USDC units",
-        "hash": "8289a0be015bb3616de22184b51f1b7a39a9a344398bbc77b65fabd0536aa5e1"
+        "step": "claim treasurer: filled 1000, gets 0 TESTEUR and 10643346000 USDC units",
+        "hash": "b1760dd6e9d0c4fd868ca809fcfe3cc0c0cdce089440cf322428564b46131f62"
       },
       {
-        "step": "claim importer: filled 300, gets 3000000000 TESTEUR and 6402000 USDC units",
-        "hash": "5d6ec066ccb28afa02ade2938177b772e10922de95652be2f84f51f867e76bb5"
+        "step": "claim importer: filled 300, gets 3000000000 TESTEUR and 6392400 USDC units",
+        "hash": "873f3f6ed0528cea000c6b75ff7ec85fde7be2245ab2a84e8b3d1a694f822597"
       },
       {
         "step": "claim holdout: filled 0, gets 500000000 TESTEUR and 0 USDC units",
-        "hash": "be71822bfc36caa97798a7fbfc7b4af16736b684345f18c2c93d750fea276ad3"
+        "hash": "75ffaf30875fa5d8a531f6d11d2cd4fedbd401b89e4a80bbb90ed38da25e2439"
       },
       {
-        "step": "claim maker_b: filled 400, gets 4000000000 TESTEUR and 2134000 USDC units",
-        "hash": "bdcebb946f391c8a05819ca96461915b38b641cae3f16f8791c0cfe461e40dbb"
+        "step": "claim maker_b: filled 400, gets 4000000000 TESTEUR and 2130800 USDC units",
+        "hash": "c28b61ed264f58ee7610f3f2245cedbffd84b6cd52391fa6c366cf41d2e84aba"
       },
       {
-        "step": "claim maker_a: filled 300, gets 3000000000 TESTEUR and 4263732000 USDC units",
-        "hash": "0a499c9ac10044b4f45740a9a3dc26d0fd310d2f45c7113283c1775f9c8909de"
+        "step": "claim maker_a: filled 300, gets 3000000000 TESTEUR and 4257338400 USDC units",
+        "hash": "2cc56ebbab36435d54bb4b67a8bacf2c60dddcde2b79ba518161058185008ed9"
       }
     ]
   },
   "short_run": {
-    "auction": "CDXTBOOWB3KLYPQUZRA3CABMKMOKQLHDEQDXRPAHDNQ2WFYA3ZWFRRJW",
-    "run_at": "2026-12-27T21:04:59Z",
-    "clearing_price": "10670000",
+    "auction": "CDFLG55R5MU4XAAT6TYMDYEY7TPSQIODJSXCTLLYRED6L2LNYVURUNOI",
+    "run_at": "2026-12-28T10:54:13Z",
+    "clearing_price": "10654000",
     "steps": [
       {
-        "step": "short auction: sell 300, limit 10670000",
-        "hash": "ab822c69400af3fa9f5383e40d4eaf6aaa8ae5465bb316a32b4a4f43591e5b73"
+        "step": "short auction: sell 300, limit 10654000",
+        "hash": "ab46b2e18a67e4e58e2bb9a8f8cc12f6fc27c2d4c1ab220a80b90601bb313c96"
       },
       {
-        "step": "short auction: sell 400, limit 10670000",
-        "hash": "7a66926a112291340ab7bc38ee713632a0b4e1619aaff64e0f6ec28b752141b5"
+        "step": "short auction: sell 400, limit 10654000",
+        "hash": "7bc7f604b3b46f481f789c5ffcf95274981c9c03f1af36d4faebcef4428a634c"
       },
       {
-        "step": "short auction: sell 300, limit 10670000",
-        "hash": "4f1029a6c61e5f4cc531d7733cc70fc54920bb40af44f82ee5878131bcc491bc"
+        "step": "short auction: sell 300, limit 10654000",
+        "hash": "f62cc98d47d031ea54977ebfa56293fe32b30671d4a1c0e5181039399e5f5ef5"
       },
       {
-        "step": "short auction: buy 1000, limit 10670000",
-        "hash": "a01a9596f6abfa84f8c67839b8a8b061902173190bd2d4239303d3c56e2bbf37"
+        "step": "short auction: buy 1000, limit 10654000",
+        "hash": "1aeae2df216ec1b694b4f2b7dd4f3bd91e08f30ad55b5bd23a206a86cd0d52a7"
       },
       {
         "step": "short auction: claim for maker_a",
-        "hash": "eb509f7b0834175e3221147caadb2793cab1d8d38169dfaaa5bbe2cd35542c0b"
+        "hash": "ebe632ca7c873018459b62a336980111399c5158483550653ee5f386f9ea897c"
       },
       {
         "step": "short auction: claim for maker_b",
-        "hash": "3e18c1a5a93488cf92209ac9c04817236be4dd2f5efb72950ea231fc010335df"
+        "hash": "8a5e4552a3d49062c8f172e0a462d48ab9c0b41cdcd660d7a8038ce3d29809ab"
       },
       {
         "step": "short auction: claim for importer",
-        "hash": "8b63758b551e4a41697f754f78be83dfe57355352e5057cc639a619034b899ca"
+        "hash": "be2641d3e4e8c6cecbdab851a03c61c74383292700f4e7a14b7f6cdcdca11c26"
       },
       {
         "step": "short auction: claim for treasurer",
-        "hash": "32bcf0764b1ee389553a689c2d0797d18a0005d6559e0e3a299f52b21f85da6b"
+        "hash": "df74ec4e1d2aaf4e48c3f9fd12dd49e92fd3f8a4c20567338ebdd1f34b143c81"
       }
     ]
   },
   "size_run": {
-    "auction": "CBRFAD3WFWTIPPAW5CJQWK7S7BEZWCVTY6UBOUAJNYKGIUPM34CDWSZT",
-    "run_at": "2026-12-27T23:53:59Z",
-    "clearing_price": "10649852",
+    "auction": "CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK",
+    "run_at": "2026-12-28T11:03:02Z",
+    "clearing_price": "10636328",
     "steps": [
       {
         "step": "seller buys 100000 TESTEUR with XLM on the DEX",
-        "hash": "d53be4dc3a003f8feb4468227e601a0fb6b6f3e3dcf8e410c2c74932c70dc805",
-        "ledger": 6478308
+        "hash": "e24ef1d2e4f1ac77c1980d866b787f98412df34e9fd236965bc1573c4cedc65f",
+        "ledger": 6486328
       },
       {
-        "step": "maker_a buys 32317 USDC with XLM on the DEX",
-        "hash": "10851f0862a0c6e065ee18e399d8ff4249e0a1deaab77b6657f3ae4d6b7a9ccf",
-        "ledger": 6478317
+        "step": "seller buys 1080 USDC with XLM on the DEX",
+        "hash": "0c6eda37258b9e569e230147d78a840fe99f66132a7972d1369cfde2f809f26e",
+        "ledger": 6486330
       },
       {
-        "step": "maker_b buys 43090 USDC with XLM on the DEX",
-        "hash": "cc11220fe7289560692800f839153951b0de61ec307731c30f8174932c79880c",
-        "ledger": 6478327
+        "step": "maker_a buys 32275 USDC with XLM on the DEX",
+        "hash": "0eddf234b3b974b23e0aa4b8c406dd86c93f330ac45b077b1c92a6d81aa2f847",
+        "ledger": 6486338
       },
       {
-        "step": "maker_c buys 48476 USDC with XLM on the DEX",
-        "hash": "416fb3454609c78760c1f676aa9b2e9af881b81d6e4b3596d361110031f494a9",
-        "ledger": 6478337
+        "step": "maker_b buys 43034 USDC with XLM on the DEX",
+        "hash": "943ee0a2350d8bf5c33ba0e05de82799d993dca4def6c3ba2e2fd79c0229f7ec",
+        "ledger": 6486348
       },
       {
-        "step": "deploy auction CBRFAD3WFWTIPPAW5CJQWK7S7BEZWCVTY6UBOUAJNYKGIUPM34CDWSZT",
-        "hash": "5e917430568f74d522ab3e6b15761f7a91d27a68e11fdf6c42f3294da98c87d6",
-        "ledger": 6478342
+        "step": "maker_c buys 48413 USDC with XLM on the DEX",
+        "hash": "8e30d58c3ddaedee4ef559a75ef75550a8498514fa7b0764dbfea32328dc45ff",
+        "ledger": 6486358
       },
       {
-        "step": "seller sells 100000, limit 10644519",
-        "hash": "2e8dc467b14d099bd17ed0286cded02e999421a7a011eb45ecf7222df358e5b2",
-        "ledger": 6478343
+        "step": "deploy auction CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK",
+        "hash": "48b22438a10d99f41eb3b1311d730c5c79a36ada4d9393025e41dbbfda871a3b",
+        "ledger": 6486363
       },
       {
-        "step": "maker_a buys up to 30000, limit 10660518",
-        "hash": "7aae05911dfc7bf7c03871e68475af7ea1cb774fa2ee5ff14efa5fb6d13ddfa9",
-        "ledger": 6478362
+        "step": "seller seals an order, bond 10652306000 USDC units",
+        "hash": "bec2a6f92b7b36246b05e5d5f3495021897c4b256a3b5a2834a6e33a2a36b144",
+        "ledger": 6486365
       },
       {
-        "step": "maker_b buys up to 40000, limit 10655185",
-        "hash": "f1223b19f813a4de3115cd3ae891a72a3a092554c7658cf3ba23a5cb91680147",
-        "ledger": 6478364
+        "step": "seller reveals: sells 100000, limit 10631002",
+        "hash": "3cfa884643bff56ead2bcda28fab4e3752a53febb3bb755658fab1511a355214",
+        "ledger": 6486377
       },
       {
-        "step": "maker_c buys up to 45000, limit 10649852",
-        "hash": "86545bad95245df45ec30703495804d16fba10d1f98ed3c474fef0855e00d71c",
-        "ledger": 6478366
+        "step": "maker_a buys up to 30000, limit 10646980",
+        "hash": "7059547836686075d50e61567909bebfd37dee82a26dbe4cd9e9415749fa5089",
+        "ledger": 6486389
+      },
+      {
+        "step": "maker_b buys up to 40000, limit 10641654",
+        "hash": "f39316e879e89b483bbbd1213ad4f263ca8c5a0d053f1c3e02160e8bf70040a4",
+        "ledger": 6486391
+      },
+      {
+        "step": "maker_c buys up to 45000, limit 10636328",
+        "hash": "c56630335c2103be7a75d248eabd724b2f74a2cc83e8f14f2efbd90614814ca7",
+        "ledger": 6486393
       },
       {
         "step": "clear round 0 (anyone may call)",
-        "hash": "55c9952bbe704aceeb50b83dc44bed39e9d26430d273e76e6f7b016e8bbbbaf2",
-        "ledger": 6478379
+        "hash": "c954ceb9bd4be5e5696b63b941e4237baee15dd7e4cd7008be94df9c3ed69d83",
+        "ledger": 6486407
       },
       {
-        "step": "claim seller: filled 100000, gets 0 TESTEUR and 1064985200000 USDC units",
-        "hash": "d09b53dc73ac91033e432736e86e924e2e1a2b971d2df5049724cce01800725c",
-        "ledger": 6478381
+        "step": "claim seller: filled 100000, gets 0 TESTEUR and 1063632800000 USDC units",
+        "hash": "1a949206cca468e8c2f0fe8126c1076a7cc1a0399b8a5d560796076e39fa1d7e",
+        "ledger": 6486409
       },
       {
-        "step": "claim maker_a: filled 30000, gets 300000000000 TESTEUR and 319980000 USDC units",
-        "hash": "2e94bd5fcc37cfa3d4f5c7ea8174951b574fc833bae33847d2f278e2c0bdf770",
-        "ledger": 6478383
+        "step": "claim maker_a: filled 30000, gets 300000000000 TESTEUR and 319560000 USDC units",
+        "hash": "1062127b06a323c9d04089163ae9f75e9f472792cdf6e40ef4117751d39d7589",
+        "ledger": 6486411
       },
       {
-        "step": "claim maker_b: filled 40000, gets 400000000000 TESTEUR and 213320000 USDC units",
-        "hash": "ed5f315f1b1baf153e22735548a170d107c0b6991220b2f044a8f1fdcce8b828",
-        "ledger": 6478385
+        "step": "claim maker_b: filled 40000, gets 400000000000 TESTEUR and 213040000 USDC units",
+        "hash": "674dd290f99f73bca2b03718a79e1629eef1ea83db0fe57144355769e273a16b",
+        "ledger": 6486413
       },
       {
-        "step": "claim maker_c: filled 30000, gets 300000000000 TESTEUR and 159747780000 USDC units",
-        "hash": "af30695b24d856cd86fdfb0dae0ace9cb482cb454db9db508a6cf7297d731be2",
-        "ledger": 6478387
+        "step": "claim maker_c: filled 30000, gets 300000000000 TESTEUR and 159544920000 USDC units",
+        "hash": "47f4451c3db44f81516c4bdcd42ff87f28992d5d743d855d66283bcdc47db422",
+        "ledger": 6486415
       },
       {
         "step": "seller sells leftover USDC back for XLM",
-        "hash": "e7475bf7d00566f64358878a07dd8516edeb880e4c59242893ee904c1f8060dc",
-        "ledger": 6478389
+        "hash": "78cc1eb19bf8f7d66c0114eed2e479e775dd7579960375e3874183bd12e88268",
+        "ledger": 6486417
       },
       {
         "step": "maker_a sells leftover USDC back for XLM",
-        "hash": "58542d4fc99676d3542a14022378390e199e9195eb9b76663095710f6eab7299",
-        "ledger": 6478390
+        "hash": "6a594594f9b4ee0ad3ecf41fb6aa9a0bdf808c7f68aca5cdb990b2c35202d987",
+        "ledger": 6486418
       },
       {
         "step": "maker_b sells leftover USDC back for XLM",
-        "hash": "05d89652b6cb2912b953ec79167daee431ad556a78230aed01f84e5eb975608b",
-        "ledger": 6478391
+        "hash": "f386c54d7978d26b94cfd206218a183ad4d7029de404cbaf3d91604283b96b51",
+        "ledger": 6486419
       },
       {
         "step": "maker_c sells leftover USDC back for XLM",
-        "hash": "e56decbb9f209dc121d74cf178c346ff91f262f8865b61c86769b0f951f3d4ff",
-        "ledger": 6478392
+        "hash": "26d0f282a8d03ac5ba33c220ef94f21dd9ac87191b0b715c82aca9929f246756",
+        "ledger": 6486420
       }
     ],
-    "deploy_tx": "5e917430568f74d522ab3e6b15761f7a91d27a68e11fdf6c42f3294da98c87d6",
+    "deploy_tx": "48b22438a10d99f41eb3b1311d730c5c79a36ada4d9393025e41dbbfda871a3b",
     "sold": "1000000000000",
     "reference": {
-      "start_price": "10665850",
-      "depth_file": "deployments/depth/depth-100000-66224773.json",
+      "start_price": "10652306",
+      "depth_file": "deployments/depth/depth-100000-66232793.json",
       "mainnet_ledgers": [
-        66224772,
-        66224773
+        66232793,
+        66232793
       ],
-      "read_at": "2026-12-27T23:49:11.457Z",
-      "mainnet_usdc": "1002593772506",
-      "mainnet_loss": 0.059997
+      "read_at": "2026-12-28T10:57:37.109Z",
+      "mainnet_usdc": "974202830277",
+      "mainnet_loss": 0.085454
     },
     "fills": [
       {
         "name": "seller",
-        "address": "GCSF7H6QRHJRJGTJXPZRNQGGLDAAAIPI566EY66P5QNTT4COJAFLJ4AF",
+        "address": "GALXIB4OXDN4P6ETQD5GGOCMQQ6GGFPM7EWQ6A7MK2P2P33EUPNUA6GZ",
         "filled": "1000000000000",
         "testeur": "0",
-        "usdc": "1064985200000",
-        "claim_tx": "d09b53dc73ac91033e432736e86e924e2e1a2b971d2df5049724cce01800725c"
+        "usdc": "1063632800000",
+        "claim_tx": "1a949206cca468e8c2f0fe8126c1076a7cc1a0399b8a5d560796076e39fa1d7e"
       },
       {
         "name": "maker_a",
-        "address": "GCXYSX5UDOG7KC5LZBRYTMBZTPZJWCZA5UFZVFFCZVJH4LEJZGK5XI7L",
+        "address": "GAQZ2BIA4BG4WHH4FKA7OA5SNGFPVZXXFFSX2T6W7TO3AGKWIRZ7PBOQ",
         "filled": "300000000000",
         "testeur": "300000000000",
-        "usdc": "319980000",
-        "claim_tx": "2e94bd5fcc37cfa3d4f5c7ea8174951b574fc833bae33847d2f278e2c0bdf770"
+        "usdc": "319560000",
+        "claim_tx": "1062127b06a323c9d04089163ae9f75e9f472792cdf6e40ef4117751d39d7589"
       },
       {
         "name": "maker_b",
-        "address": "GAODPSYUSTD4WVPPLHTWIQX4KVAU5ZA6GSR5GB2Z2MN76MEU62RHOUGF",
+        "address": "GBSEZGNSXXJ6LZKJULBWP57H6YMNQJJD5LRCF5SNLUL5RJJWMOAQBOEG",
         "filled": "400000000000",
         "testeur": "400000000000",
-        "usdc": "213320000",
-        "claim_tx": "ed5f315f1b1baf153e22735548a170d107c0b6991220b2f044a8f1fdcce8b828"
+        "usdc": "213040000",
+        "claim_tx": "674dd290f99f73bca2b03718a79e1629eef1ea83db0fe57144355769e273a16b"
       },
       {
         "name": "maker_c",
-        "address": "GAIU5IBZ4J5URMXD3M7G74QL6JIJ4PKOCEPO4NY2K2SGJLF766BGW33S",
+        "address": "GCXIDHWLZDFO7UTI63KHPFAPVDD5Y4COSIDKOT5IJBV62EO7JRSG6OMU",
         "filled": "300000000000",
         "testeur": "300000000000",
-        "usdc": "159747780000",
-        "claim_tx": "af30695b24d856cd86fdfb0dae0ace9cb482cb454db9db508a6cf7297d731be2"
+        "usdc": "159544920000",
+        "claim_tx": "47f4451c3db44f81516c4bdcd42ff87f28992d5d743d855d66283bcdc47db422"
       }
     ]
   }

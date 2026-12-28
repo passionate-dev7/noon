@@ -41,6 +41,16 @@ STEPS="$CFG/steps.jsonl"
 
 halt() { echo "noon: $*" >&2; [ -s "$LOG" ] && tail -20 "$LOG" >&2; exit 1; }
 S() { timeout 180 stellar --config-dir "$CFG" "$@"; }
+# The public RPC turns calls away when it is full, before anything is sent. Ask again then, and only then.
+invoke() { # contract invoke arguments
+  local try
+  for try in 1 2 3 4 5 6; do
+    S contract invoke --network $NET "$@" 2>"$LOG" && return 0
+    grep -qE 'retry later|TRY_AGAIN_LATER|TryAgainLater' "$LOG" || return 1
+    sleep $((try * 2))
+  done
+  return 1
+}
 addr() { S keys address "$1" 2>/dev/null; }
 signed() { grep -oE 'Signing transaction: [0-9a-f]{64}' "$LOG" | tail -1 | awk '{print $NF}'; }
 step() { # label, hash
@@ -58,18 +68,18 @@ classic() { # source, tx new subcommand and args ; sets HASH
 send() { # source, contract, fn args... ; sets RESULT and HASH
   local src=$1 id=$2
   shift 2
-  RESULT=$(S contract invoke --id "$id" --source "$src" --network $NET --send=yes -- "$@" 2>"$LOG") || halt "invoke $*"
+  RESULT=$(invoke --id "$id" --source "$src" --send=yes -- "$@") || halt "invoke $*"
   HASH=$(signed)
 }
 view() { # contract, fn args...
   local id=$1
   shift
-  S contract invoke --id "$id" --source deployer --network $NET --send=no -- "$@" 2>"$LOG" || halt "view $*"
+  invoke --id "$id" --source deployer --send=no -- "$@" || halt "view $*"
 }
 rejected() { # label, contract error code, source, contract, fn args...
   local label=$1 code=$2 src=$3 id=$4
   shift 4
-  if S contract invoke --id "$id" --source "$src" --network $NET --send=yes -- "$@" >"$LOG" 2>&1; then
+  if invoke --id "$id" --source "$src" --send=yes -- "$@" >"$CFG/accepted"; then
     halt "$label: expected a refusal"
   fi
   grep -q "Error(Contract, #$code)" "$LOG" || halt "$label: wrong error"
