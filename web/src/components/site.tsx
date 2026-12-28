@@ -91,11 +91,11 @@ export const Notice = ({ tone = 'info', className, ...p }: ComponentProps<'p'> &
   <p className={cn('rounded-lg px-4 py-3 text-[15px] leading-6', NOTES[tone], className)} {...p} />
 );
 
-export type StepItem = { key: string | number; title: ReactNode; note?: ReactNode; aside?: ReactNode; state: 'done' | 'now' | 'todo' | 'bad' };
+export type StepItem = { key: string | number; title: ReactNode; note?: ReactNode; aside?: ReactNode; state: 'done' | 'now' | 'next' | 'bad' };
 const MARK = {
   done: 'border-foreground bg-foreground text-background',
   now: 'border-foreground bg-brand text-brand-foreground',
-  todo: 'bg-card text-muted-foreground',
+  next: 'bg-card text-muted-foreground',
   bad: 'border-bad bg-bad-soft text-bad',
 };
 /** A vertical stepper: a number or a check, the step, one line, and its transaction link. */
@@ -108,7 +108,7 @@ export const Steps = ({ items, label, live }: { items: StepItem[]; label?: strin
           {s.state === 'done' ? <Check className="size-4" /> : s.state === 'bad' ? <X className="size-4" /> : i + 1}
         </span>
         <div className={cn('min-w-0 pt-0.5 text-[15px] leading-6', s.state === 'bad' && 'text-bad')}>
-          <div className={cn('font-medium', s.state === 'todo' && 'text-muted-foreground')}>{s.title}</div>
+          <div className={cn('font-medium', s.state === 'next' && 'text-muted-foreground')}>{s.title}</div>
           {s.note && <div className="text-muted-foreground">{s.note}</div>}
           {s.aside && <div className="mt-0.5">{s.aside}</div>}
         </div>

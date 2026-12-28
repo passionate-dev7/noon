@@ -58,7 +58,7 @@ export function Replay({ run }: { run: SizeRun }) {
 
   const items = steps.map((s, i) => ({
     key: s.name,
-    state: (i < stage ? 'done' : i === stage ? 'now' : 'todo') as 'done' | 'now' | 'todo',
+    state: (i < stage ? 'done' : i === stage ? 'now' : 'next') as 'done' | 'now' | 'next',
     title: (
       <button type="button" aria-current={i === stage ? 'step' : undefined} onClick={() => show(i)} className="-mb-1 min-h-11 text-left font-medium underline-offset-4 outline-none hover:underline focus-visible:underline max-sm:-mt-2.5 sm:-mt-1 sm:min-h-0 sm:py-1">
         {s.name}

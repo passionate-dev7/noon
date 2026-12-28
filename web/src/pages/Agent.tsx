@@ -73,8 +73,8 @@ export function Agent() {
   const tried = Object.keys(run.tries).length;
   const plan: StepItem[] = [
     { key: 'open', title: 'Open a mandate', note: 'Three throwaway accounts and one mandate.', state: kit ? 'done' : 'now' },
-    { key: 'bad', title: 'Make it misbehave', note: 'Four calls the mandate must refuse.', state: !kit ? 'todo' : tried >= MISBEHAVE.length ? 'done' : 'now' },
-    { key: 'sell', title: 'Let it sell', note: 'Seal, open, clear and withdraw.', state: kit?.sold ? 'done' : kit ? 'now' : 'todo' },
+    { key: 'bad', title: 'Make it misbehave', note: 'Four calls the mandate must refuse.', state: !kit ? 'next' : tried >= MISBEHAVE.length ? 'done' : 'now' },
+    { key: 'sell', title: 'Let it sell', note: 'Seal, open, clear and withdraw.', state: kit?.sold ? 'done' : kit ? 'now' : 'next' },
   ];
 
   return (
