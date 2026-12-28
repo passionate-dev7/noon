@@ -14,6 +14,12 @@ import { useLive } from '../lib/live.ts';
 import { bondFor, sealHash, type Hidden } from '../lib/seal.ts';
 import { connectWallet, disconnectWallet } from '../lib/wallet.ts';
 import { Link } from '../router.tsx';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { TableBody } from '@/components/ui/table';
+import { Notice, PageHead, Records, RecordHead, Row, Seg, Status, Td, Th, Ticket, Tr } from '../components/site.tsx';
+import { TokenMark } from '../components/Token.tsx';
 
 const PAST = 12;
 const WEEK = 6 * 86_400;
@@ -217,239 +223,342 @@ export function Trade() {
   const ready = (r: bigint) => config && now > a.imbalanceEnd(config, r) + 5;
   const cancellable = (r: bigint) => r === round && phase === a.ORDER;
 
+  const legend = 'mb-2 text-[15px] font-medium';
+  const cost = side === a.SELL ? `${money(units)} euros` : `up to ${money(a.buyCost(units, limitUnits))} USDC`;
+
   return (
     <>
-      <div className="intro">
-        <h1>Trade.</h1>
-        <p>
-          Send an order with your own testnet wallet, cancel it while orders are open, and claim your fill after the round.
-          {sealedOn && ' A sealed order stays hidden until the reveal window.'}
-        </p>
-      </div>
+      <PageHead title="Trade">
+        Send an order with your own testnet wallet, cancel it while orders are open, and claim your fill after the round.
+        {sealedOn && ' A sealed order stays hidden until the reveal window.'}
+      </PageHead>
       {!DEPLOYMENT ? (
-        <p className="bad">{LOAD_ERROR}</p>
+        <Notice tone="bad" className="mt-10">
+          {LOAD_ERROR}
+        </Notice>
       ) : (
-        <>
-          <div className="actions switch">
-            <button type="button" className="seg" aria-pressed={which === 'daily'} onClick={() => switchTo('daily')}>
+        <div className="mt-10 grid gap-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <Seg aria-pressed={which === 'daily'} onClick={() => switchTo('daily')}>
               Daily auction
-            </button>
-            <button type="button" className="seg" aria-pressed={which === 'short'} onClick={() => switchTo('short')}>
+            </Seg>
+            <Seg aria-pressed={which === 'short'} onClick={() => switchTo('short')}>
               Short rounds
-            </button>
-            <ContractLink id={id!}>Contract</ContractLink>
+            </Seg>
+            <ContractLink id={id!} className="ml-1 min-h-11 text-[15px]">
+              Contract
+            </ContractLink>
           </div>
 
-          <section className="panel" aria-labelledby="trade-book-h">
-            <h2 id="trade-book-h">This round</h2>
-            {!live ? (
-              <p className="muted">{error || 'Reading the auction from testnet.'}</p>
-            ) : (
-              <>
-                <Clock market={live.market} periodSecs={live.config.period_secs} />
-                <Book live={live} />
-              </>
-            )}
-          </section>
+          <div className="grid items-start gap-x-10 gap-y-8 lg:grid-cols-[1fr_440px]">
+            <Ticket id="order-h" title="Your order" className="lg:col-start-2 lg:row-start-1 lg:sticky lg:top-24">
+              <div className="grid gap-6">
+                {!signer ? (
+                  <div className="grid gap-3">
+                    <Button size="lg" className="w-full" disabled={!!busy} onClick={connect}>
+                      Connect wallet
+                    </Button>
+                    <Button size="lg" variant="outline" className="w-full" disabled={!!busy} onClick={() => setSigner(throwaway())}>
+                      Use a throwaway account
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="grid gap-4">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="flex items-center gap-2 font-mono text-[13px]">
+                        <TokenMark code="USDC" className="size-6" />
+                        {signer.address.slice(0, 6)}…{signer.address.slice(-6)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        className="h-11"
+                        onClick={() => {
+                          if (sessionStorage.getItem(KEY)) sessionStorage.removeItem(KEY);
+                          else void disconnectWallet();
+                          setSigner(null);
+                          setMine(null);
+                          setHidden(null);
+                          setHeld(null);
+                        }}
+                      >
+                        Disconnect
+                      </Button>
+                    </div>
+                    {held ? (
+                      <dl className="grid gap-1.5">
+                        <Row label={`Holds ${assets?.base.getCode() ?? 'euros'}`}>{held.base === null ? 'none' : money(held.base)}</Row>
+                        <Row label={`Holds ${assets?.quote.getCode() ?? 'USDC'}`}>{held.quote === null ? 'none' : money(held.quote)}</Row>
+                      </dl>
+                    ) : (
+                      <p className="text-[15px] text-muted-foreground">Reading your balance.</p>
+                    )}
+                    <Button size="lg" variant="outline" className="w-full" disabled={!!busy || !assets} onClick={fund}>
+                      Get test funds
+                    </Button>
+                    <p className="text-sm text-muted-foreground">Uses friendbot XLM to buy 20 TESTEUR and 30 USDC on the testnet exchange.</p>
+                  </div>
+                )}
 
-          <section className="panel" aria-labelledby="order-h">
-            <h2 id="order-h">Your order</h2>
-            {!signer ? (
-              <div className="actions">
-                <button type="button" className="btn primary" disabled={!!busy} onClick={connect}>
-                  Connect wallet
-                </button>
-                <button type="button" className="btn" disabled={!!busy} onClick={() => setSigner(throwaway())}>
-                  Use a throwaway account
-                </button>
+                <form
+                  className="grid gap-5 border-t pt-6"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (sealing) void seal();
+                    else void act('Order', () => a.placeOrder(signer!, id!, side, units, limitUnits));
+                  }}
+                >
+                  <fieldset>
+                    <legend className={legend}>I want to</legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Seg aria-pressed={side === a.SELL} onClick={() => setSide(a.SELL)}>
+                        Sell euros
+                      </Seg>
+                      <Seg aria-pressed={side === a.BUY} onClick={() => setSide(a.BUY)}>
+                        Buy euros
+                      </Seg>
+                    </div>
+                  </fieldset>
+                  {sealedOn && (
+                    <fieldset>
+                      <legend className={legend}>Order type</legend>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Seg aria-pressed={kind === 'open'} onClick={() => setKind('open')}>
+                          Open order
+                        </Seg>
+                        <Seg aria-pressed={kind === 'sealed'} onClick={() => setKind('sealed')}>
+                          Sealed order
+                        </Seg>
+                      </div>
+                    </fieldset>
+                  )}
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade-euros" className="text-[15px]">
+                      Euros
+                    </Label>
+                    <Input id="trade-euros" className="h-11 text-[17px] tabular-nums" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="trade-limit" className="text-[15px]">
+                      {side === a.SELL ? 'Lowest' : 'Highest'} USDC per euro
+                    </Label>
+                    <Input id="trade-limit" className="h-11 text-[17px] tabular-nums" inputMode="decimal" value={shownLimit} onChange={(e) => setLimit(e.target.value)} />
+                  </div>
+
+                  {sealing && (
+                    <div className="grid gap-3 text-[15px] leading-6 text-muted-foreground">
+                      <p>A sealed order hides its side, size and limit until the reveal window. You lock a bond now and get it back when the order opens.</p>
+                      <Notice tone="warn">This browser holds the only copy of a sealed order. Come back in the reveal window, or the bond is lost.</Notice>
+                      <p>
+                        An agent can open it for you without holding your money.{' '}
+                        <Link to="/agent" className="text-foreground underline decoration-border underline-offset-4">
+                          See how a mandate works.
+                        </Link>
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="grid gap-2 border-t pt-5">
+                    {blocked ? (
+                      <Notice tone={live ? 'warn' : 'info'}>{blocked}</Notice>
+                    ) : (
+                      <dl className="grid gap-1.5">
+                        {sealing ? <Row label="Bond, locked now">{money(bond)} USDC</Row> : <Row label={side === a.SELL ? 'Locks until you claim' : 'Locks up to'}>{cost}</Row>}
+                      </dl>
+                    )}
+                    {!blocked && (
+                      <p className="text-sm text-muted-foreground">
+                        {sealing
+                          ? 'The order itself locks when it opens.'
+                          : side === a.BUY && 'What the price does not use comes back when you claim.'}
+                      </p>
+                    )}
+                    {live && (
+                      <dl>
+                        <Row label="This round accepts limits near">
+                          {price(live.market.min_price)} to {price(live.market.max_price)}
+                        </Row>
+                      </dl>
+                    )}
+                  </div>
+                  <Button type="submit" size="lg" className="w-full" disabled={!signer || !!busy || !!blocked}>
+                    {sealing ? (busy === 'Seal order' ? 'Sealing' : 'Seal order') : busy === 'Order' ? 'Sending' : 'Send order'}
+                  </Button>
+                  <div aria-live="polite" className="empty:hidden">
+                    {busy && <p className="text-[15px] text-muted-foreground">{busy}: waiting for testnet.</p>}
+                    {note && (
+                      <Notice tone={note.bad ? 'bad' : 'good'}>
+                        {note.text} {note.hash && <TxLink hash={note.hash} />}
+                      </Notice>
+                    )}
+                  </div>
+                </form>
               </div>
-            ) : (
-              <>
-                <p className="small">
-                  <span className="hash">
-                    {signer.address.slice(0, 6)}…{signer.address.slice(-6)}
-                  </span>{' '}
-                  {held &&
-                    `holds ${held.base === null ? 'no' : money(held.base)} ${assets?.base.getCode()} and ${held.quote === null ? 'no' : money(held.quote)} ${assets?.quote.getCode()}. `}
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => {
-                      if (sessionStorage.getItem(KEY)) sessionStorage.removeItem(KEY);
-                      else void disconnectWallet();
-                      setSigner(null);
-                      setMine(null);
-                      setHidden(null);
-                      setHeld(null);
-                    }}
-                  >
-                    Disconnect
-                  </button>
-                </p>
-                <button type="button" className="btn" disabled={!!busy || !assets} onClick={fund}>
-                  Get test funds
-                </button>
-                <p className="muted small">Uses friendbot XLM to buy 20 TESTEUR and 30 USDC on the testnet exchange.</p>
-              </>
-            )}
-            <form
-              className="order"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (sealing) void seal();
-                else void act('Order', () => a.placeOrder(signer!, id!, side, units, limitUnits));
-              }}
-            >
-              <fieldset>
-                <legend>I want to</legend>
-                <button type="button" className="seg" aria-pressed={side === a.SELL} onClick={() => setSide(a.SELL)}>
-                  Sell euros
-                </button>
-                <button type="button" className="seg" aria-pressed={side === a.BUY} onClick={() => setSide(a.BUY)}>
-                  Buy euros
-                </button>
-              </fieldset>
-              {sealedOn && (
-                <fieldset>
-                  <legend>Order type</legend>
-                  <button type="button" className="seg" aria-pressed={kind === 'open'} onClick={() => setKind('open')}>
-                    Open order
-                  </button>
-                  <button type="button" className="seg" aria-pressed={kind === 'sealed'} onClick={() => setKind('sealed')}>
-                    Sealed order
-                  </button>
-                </fieldset>
-              )}
-              <label>
-                Euros
-                <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-              </label>
-              <label>
-                {side === a.SELL ? 'Lowest' : 'Highest'} USDC per euro
-                <input inputMode="decimal" value={shownLimit} onChange={(e) => setLimit(e.target.value)} />
-              </label>
-              <button type="submit" className="btn primary" disabled={!signer || !!busy || !!blocked}>
-                {sealing ? (busy === 'Seal order' ? 'Sealing' : 'Seal order') : busy === 'Order' ? 'Sending' : 'Send order'}
-              </button>
-            </form>
-            {sealing && (
-              <>
-                <p className="small">
-                  A sealed order hides its side, size and limit until the reveal window. You lock a bond now and get it back when the order
-                  opens.
-                </p>
-                <p className="small">This browser holds the only copy of a sealed order. Come back in the reveal window, or the bond is lost.</p>
-                <p className="small">
-                  An agent can open it for you without holding your money. <Link to="/agent">See how a mandate works.</Link>
-                </p>
-              </>
-            )}
-            <p className="muted small">
-              {blocked ||
-                (sealing
-                  ? `Bond: ${money(bond)} USDC, locked now. The order itself locks when it opens.`
-                  : side === a.SELL
-                  ? `Locks ${money(units)} euros until you claim.`
-                  : `Locks up to ${money(a.buyCost(units, limitUnits))} USDC. What the price does not use comes back when you claim.`)}
-              {live && ` This round accepts limits near ${price(live.market.min_price)} to ${price(live.market.max_price)}.`}
-            </p>
-          </section>
+            </Ticket>
 
-          <div aria-live="polite">
-            {busy && <p className="muted">{busy}: waiting for testnet.</p>}
-            {note && (
-              <p className={note.bad ? 'bad' : 'ok'}>
-                {note.text} {note.hash && <TxLink hash={note.hash} />}
-              </p>
-            )}
+            <Ticket
+              id="trade-book-h"
+              title="This round"
+              flat
+              className="lg:col-start-1 lg:row-start-1"
+              aside={<Status tone={live ? 'good' : error ? 'bad' : 'idle'}>{live ? 'Testnet, live' : error ? 'No answer' : 'Reading testnet'}</Status>}
+            >
+              {!live ? (
+                <p className="text-[15px] text-muted-foreground">{error || 'Reading the auction from testnet.'}</p>
+              ) : (
+                <div className="grid gap-6">
+                  <Clock market={live.market} periodSecs={live.config.period_secs} />
+                  <Book live={live} />
+                </div>
+              )}
+            </Ticket>
           </div>
 
           {signer && (
-            <section className="panel" aria-labelledby="mine-h">
-              <h2 id="mine-h">Your orders</h2>
+            <Ticket id="mine-h" title="Your orders" flat pad={false}>
               {!mine ? (
-                <p className="muted">Reading your orders.</p>
+                <p className="p-5 text-[15px] text-muted-foreground sm:p-6">Reading your orders.</p>
               ) : mine.length === 0 && !hidden?.length ? (
-                <p className="muted">No orders from this wallet in the last week.</p>
+                <p className="p-5 text-[15px] text-muted-foreground sm:p-6">No orders from this wallet in the last week.</p>
               ) : (
-                <ul className="rows">
-                  {(hidden ?? []).map((s) => {
-                    const state = sealedState(s);
-                    return (
-                      <li key={`sealed-${s.id}`}>
-                        <span>
-                          Round {String(s.round)}: sealed {s.side === a.SELL ? 'sell' : 'buy'} {money(s.amount)} euros at limit {price(s.limit)}
-                        </span>
-                        {state === 'open' ? (
-                          <button type="button" className={auto ? 'btn' : 'btn primary'} disabled={!!busy} onClick={() => reveal(s)}>
-                            Reveal
-                          </button>
-                        ) : state === 'wait' ? (
-                          <span className="muted">waiting for the reveal phase</span>
-                        ) : (
-                          <span className="bad">not revealed in time, the bond of {money(s.bond)} USDC is lost</span>
-                        )}
-                      </li>
-                    );
-                  })}
-                  {mine.map((o) => (
-                    <li key={String(o.id)}>
-                      <span>
-                        Round {String(o.round)}: {o.side === a.SELL ? 'sell' : 'buy'} {money(o.amount)} euros at limit {price(o.limit)}
-                      </span>
-                      {!o.open ? (
-                        <span className="muted">claimed or cancelled</span>
-                      ) : cancellable(o.round) ? (
-                        <button type="button" className="btn" disabled={!!busy} onClick={() => act('Cancel', () => a.cancel(signer, id!, o.id))}>
-                          Cancel
-                        </button>
-                      ) : ready(o.round) ? (
-                        <button type="button" className="btn" disabled={!!busy} onClick={() => act('Claim', () => a.claim(signer, id!, o.id))}>
-                          Claim
-                        </button>
-                      ) : (
-                        <span className="muted">waiting for the round to end</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                <Records>
+                  <RecordHead>
+                    <Tr className="hover:bg-transparent md:h-11">
+                      <Th>Order</Th>
+                      <Th className="text-right">Limit</Th>
+                      <Th>Status</Th>
+                      <Th className="w-40" />
+                    </Tr>
+                  </RecordHead>
+                  <TableBody>
+                    {(hidden ?? []).map((s) => {
+                      const state = sealedState(s);
+                      return (
+                        <Tr key={`sealed-${s.id}`}>
+                          <Td label="Order" className="max-md:col-span-2">
+                            <span className="flex items-center gap-3">
+                              <TokenMark code="TESTEUR" className="size-8" />
+                              <span>
+                                Sealed {s.side === a.SELL ? 'sell' : 'buy'} {money(s.amount)} euros
+                                <span className="block text-sm text-muted-foreground">Round {String(s.round)}</span>
+                              </span>
+                            </span>
+                          </Td>
+                          <Td label="Limit" className="tabular-nums md:text-right">
+                            {price(s.limit)}
+                          </Td>
+                          <Td label="Status" className="md:whitespace-normal">
+                            {state === 'open' ? (
+                              <Status tone="warn">reveal window open</Status>
+                            ) : state === 'wait' ? (
+                              <Status tone="idle">waiting for the reveal phase</Status>
+                            ) : (
+                              <span className="text-sm text-bad">not revealed in time, the bond of {money(s.bond)} USDC is lost</span>
+                            )}
+                          </Td>
+                          <Td className="max-md:col-span-2 md:text-right">
+                            {state === 'open' && (
+                              <Button className="h-11 max-md:w-full" variant={auto ? 'outline' : 'default'} disabled={!!busy} onClick={() => reveal(s)}>
+                                Reveal
+                              </Button>
+                            )}
+                          </Td>
+                        </Tr>
+                      );
+                    })}
+                    {mine.map((o) => (
+                      <Tr key={String(o.id)}>
+                        <Td label="Order" className="max-md:col-span-2">
+                          <span className="flex items-center gap-3">
+                            <TokenMark code="TESTEUR" className="size-8" />
+                            <span>
+                              {o.side === a.SELL ? 'Sell' : 'Buy'} {money(o.amount)} euros
+                              <span className="block text-sm text-muted-foreground">Round {String(o.round)}</span>
+                            </span>
+                          </span>
+                        </Td>
+                        <Td label="Limit" className="tabular-nums md:text-right">
+                          {price(o.limit)}
+                        </Td>
+                        <Td label="Status" className="md:whitespace-normal">
+                          {!o.open ? (
+                            <Status tone="idle">claimed or cancelled</Status>
+                          ) : cancellable(o.round) ? (
+                            <Status tone="good">open</Status>
+                          ) : ready(o.round) ? (
+                            <Status tone="good">round ended</Status>
+                          ) : (
+                            <Status tone="idle">waiting for the round to end</Status>
+                          )}
+                        </Td>
+                        <Td className="max-md:col-span-2 md:text-right">
+                          {o.open && cancellable(o.round) ? (
+                            <Button variant="outline" className="h-11 max-md:w-full" disabled={!!busy} onClick={() => act('Cancel', () => a.cancel(signer, id!, o.id))}>
+                              Cancel
+                            </Button>
+                          ) : o.open && ready(o.round) ? (
+                            <Button variant="outline" className="h-11 max-md:w-full" disabled={!!busy} onClick={() => act('Claim', () => a.claim(signer, id!, o.id))}>
+                              Claim
+                            </Button>
+                          ) : null}
+                        </Td>
+                      </Tr>
+                    ))}
+                  </TableBody>
+                </Records>
               )}
-            </section>
+            </Ticket>
           )}
 
-          <section className="panel" aria-labelledby="past-h">
-            <h2 id="past-h">Past rounds</h2>
+          <Ticket id="past-h" title="Past rounds" flat pad={false}>
             {!past ? (
-              <p className="muted">Reading past rounds.</p>
+              <p className="p-5 text-[15px] text-muted-foreground sm:p-6">Reading past rounds.</p>
             ) : (
               <>
-                {past.length === 0 && <p className="muted">No cleared round among the last {PAST}.</p>}
-                <ul className="rows">
-                  {past.map(({ round: r, result }) => (
-                    <li key={String(r)}>
-                      <span>Round {String(r)}</span>
-                      <span>{result.matched > 0n ? `${money(result.matched)} euros at ${price(result.price)}` : 'no trade'}</span>
-                    </li>
-                  ))}
-                </ul>
+                {past.length === 0 ? (
+                  <p className="p-5 text-[15px] text-muted-foreground sm:p-6">No cleared round among the last {PAST}.</p>
+                ) : (
+                  <Records>
+                    <RecordHead>
+                      <Tr className="hover:bg-transparent md:h-11">
+                        <Th>Round</Th>
+                        <Th className="text-right">Euros traded</Th>
+                        <Th className="text-right">Price</Th>
+                      </Tr>
+                    </RecordHead>
+                    <TableBody>
+                      {past.map(({ round: r, result }) => (
+                        <Tr key={String(r)}>
+                          <Td label="Round" className="max-md:col-span-2">
+                            <span className="flex items-center gap-3">
+                              <span aria-hidden="true" className={`size-2 rounded-full ${result.matched > 0n ? 'bg-good' : 'bg-muted-foreground/50'}`} />
+                              Round {String(r)}
+                            </span>
+                          </Td>
+                          <Td label="Euros traded" className="tabular-nums md:text-right">
+                            {result.matched > 0n ? `${money(result.matched)} euros` : 'no trade'}
+                          </Td>
+                          <Td label="Price" className="tabular-nums md:text-right">
+                            {result.matched > 0n ? price(result.price) : ''}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </TableBody>
+                  </Records>
+                )}
                 {/* orders from an ended round wait here until anyone clears it */}
                 {live && live.market.phase === a.CLEAR && !live.result && live.orders.some((o) => !o.cancelled) && (
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={!signer || !!busy}
-                    onClick={() => act('Clear round', () => a.clear(signer!, id!, live.market.round))}
-                  >
-                    Clear round {String(live.market.round)}
-                  </button>
+                  <div className="border-t p-5 sm:p-6">
+                    <Button variant="outline" size="lg" className="max-md:w-full" disabled={!signer || !!busy} onClick={() => act('Clear round', () => a.clear(signer!, id!, live.market.round))}>
+                      Clear round {String(live.market.round)}
+                    </Button>
+                  </div>
                 )}
               </>
             )}
-          </section>
+          </Ticket>
 
-          <section className="panel" aria-labelledby="before-h">
-            <h2 id="before-h">Before you trade</h2>
-            <ul className="points">
+          <Ticket id="before-h" title="Before you trade" flat>
+            <ul className="grid gap-4 text-[15px] leading-6 text-muted-foreground">
               <li>
                 An open order is public as soon as you send it. A sealed order is public from the reveal on. Everyone sees the leftover size
                 before the price is set, because makers need it. Your limit protects you from a bad price, not from being seen.
@@ -468,8 +577,8 @@ export function Trade() {
                 back instead of euros.
               </li>
             </ul>
-          </section>
-        </>
+          </Ticket>
+        </div>
       )}
     </>
   );
