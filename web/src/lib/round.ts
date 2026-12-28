@@ -22,7 +22,9 @@ export const PLAYERS = [
   { name: 'Maker B', base: '400', euros: 400n, sealed: null },
   { name: 'Walker', base: null, euros: 20n, sealed: 20n },
 ] as const;
-// a round that trades 1,000 euros or more moves the reference and resets the tick
+// The price window doubles after every three rounds that trade under 1,000 euros, and the bond with it.
+// One trade of that size brings it back, so a visitor who finds it wide makes that trade first.
+const RESET = 1000n;
 
 /** Asks the contract to run a call that must fail, and reports which error it answers. */
 async function refused(label: string, call: () => Promise<unknown>, expect: number, log: Log) {
@@ -41,8 +43,8 @@ export async function playRound(id: string, log: Log) {
   if (config.reveal_secs === 0n) throw new UserError('This auction has no reveal window, so it takes no sealed orders.');
   const { base, quote } = await a.assets(config);
   const { reference, tick_bps } = await a.market(id);
-  // a bond grows with the tick and the tick can double before the round starts, so fund the bond for twice the tick
-  const bondTick = Math.min(16, tick_bps * 2);
+  // the round is sealed with the normal window; twice that leaves room if the reference moves
+  const bondTick = config.tick_bps * 2;
   // each buyer gets 2% over the reference, enough for its limit on any tick size
   const dollars = (euros: bigint) => ((euros * reference * 102n) / (100n * a.SCALE) + 1n) * UNIT;
   const players: Signer[] = PLAYERS.map((p) => keypairSigner(Keypair.random().secret(), p.name));
@@ -65,15 +67,44 @@ export async function playRound(id: string, log: Log) {
   );
 
   // start early in an order phase so every order lands before it closes
+  const openRound = async (need: number) => {
+    let m = await a.market(id);
+    while (m.phase !== a.ORDER || Number(m.order_ends_at) - Date.now() / 1000 < need) {
+      log({ text: `Waiting for the next round to open (${Math.ceil(Number(m.round_ends_at) - Date.now() / 1000)} s).` });
+      await until(Number(m.round_ends_at) + 3);
+      m = await a.market(id);
+    }
+    return m;
+  };
   const need = Math.min(35, Number(config.order_secs) * 0.6);
-  let m = await a.market(id);
-  while (m.phase !== a.ORDER || Number(m.order_ends_at) - Date.now() / 1000 < need) {
-    log({ text: `Waiting for the next round to open (${Math.ceil(Number(m.round_ends_at) - Date.now() / 1000)} s).` });
-    await until(Number(m.round_ends_at) + 3);
-    m = await a.market(id);
+  const ids: { signer: Signer; order: bigint }[] = [];
+  let m = await openRound(need);
+  if (m.tick_bps > config.tick_bps) {
+    log({
+      text: `Recent rounds were quiet, so the price window is wide and a bond would be ${m.tick_bps}% of the size. A sixth account trades ${RESET.toLocaleString('en-US')} euros with itself first, which brings the bond back to ${config.tick_bps}%. Up to four minutes more.`,
+    });
+    const opener = keypairSigner(Keypair.random().secret(), 'Opener');
+    players.push(opener);
+    await friendbot(opener.address);
+    await trust(opener, [base, quote]);
+    const bought = await buyWithXlm(opener, [
+      { asset: base, amount: String(RESET) },
+      { asset: quote, amount: toDecimal(dollars(RESET)) },
+    ]);
+    log({ text: `Opener holds ${RESET.toLocaleString('en-US')} ${base.getCode()} and ${money(dollars(RESET))} ${quote.getCode()}.`, hash: bought.hash });
+    m = await openRound(need);
+    // another visitor may have traded while the account was being made
+    if (m.tick_bps > config.tick_bps) {
+      for (const side of [a.SELL, a.BUY]) {
+        const sent = await a.placeOrder(opener, id, side, RESET * UNIT, m.reference);
+        ids.push({ signer: opener, order: sent.value as bigint });
+        log({ text: `Opener ${side === a.SELL ? 'sells' : 'buys'} ${money(RESET * UNIT)} euros at the reference of ${price(m.reference)}.`, hash: sent.hash });
+      }
+      await until(Number(m.round_ends_at) + 3);
+      m = await openRound(need);
+    }
   }
   const round = m.round;
-  const ids: { signer: Signer; order: bigint }[] = [];
   // limits are set in basis points from the reference: a tick can be 1 to 16 of them
   const limitAt = (bps: number) => a.priceAt(m, Math.sign(bps) * Math.max(1, Math.round(Math.abs(bps) / m.tick_bps)));
   const send = async (signer: Signer, side: number, amount: bigint, bps: number) => {

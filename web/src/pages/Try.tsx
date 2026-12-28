@@ -38,7 +38,9 @@ export function Try() {
         <p>
           Your browser makes five throwaway testnet accounts: a treasurer who seals the sale of 1,000 euros and opens it after the cutoff, an
           importer who buys 300 openly, a walker who seals an order, never opens it and loses the bond, and two makers who compete for the rest.
-          No wallet and no sign-up. It takes four to six minutes; keep this tab open.
+          No wallet and no sign-up. It takes four to six minutes; keep this tab open. A bond is 1% of the sealed size. After quiet rounds the
+          price window and the bond grow, so your browser first trades 1,000 euros between two orders of its own to bring them back, which adds
+          up to four minutes.
         </p>
       </div>
       {!DEPLOYMENT ? (

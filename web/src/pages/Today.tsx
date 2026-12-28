@@ -18,7 +18,7 @@ export function Today() {
         <p>
           Buy or sell euros for dollars on Stellar. A large order stays hidden until ordering closes, then market makers compete to fill
           it.{' '}
-          <a href="#/try">Run a full round yourself in about five minutes.</a>
+          <a href="#/try">Run a full round yourself in your browser.</a>
         </p>
       </div>
       {DEPLOYMENT?.sizeRun && <Replay run={DEPLOYMENT.sizeRun} />}
