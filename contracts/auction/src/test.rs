@@ -12,6 +12,7 @@ const START: i128 = 11_700_000;
 const T0: u64 = 1_000_000;
 
 struct World {
+    reveal: u64,
     next: core::cell::Cell<u64>,
     env: Env,
     id: Address,
@@ -21,6 +22,10 @@ struct World {
 
 impl World {
     fn new() -> World {
+        World::with_reveal(0)
+    }
+
+    fn with_reveal(reveal: u64) -> World {
         let env = Env::default();
         env.mock_all_auths();
         env.ledger().set_timestamp(T0);
@@ -31,9 +36,10 @@ impl World {
         let quote = env.register_stellar_asset_contract_v2(issuer).address();
         let id = env.register(
             Auction,
-            (&base, &quote, PERIOD, ORDER, IMBALANCE, START, 1u32),
+            (&base, &quote, PERIOD, ORDER, reveal, IMBALANCE, START, 1u32),
         );
         World {
+            reveal,
             next: core::cell::Cell::new(0),
             env,
             id,
@@ -498,6 +504,7 @@ fn bad_config_is_refused() {
             w.quote.clone(),
             PERIOD,
             order,
+            0u64,
             imbalance,
             price,
             tick,
@@ -518,3 +525,4 @@ fn bad_config_is_refused() {
 }
 
 mod model;
+mod sealed;

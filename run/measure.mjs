@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// What clear costs on testnet with 2 orders and with 500. Deploys two fresh
-// auctions from the recorded wasm, fills them, clears them and writes
-// deployments/measure.json. Accounts are made for the run; their keys stay in
-// memory. Takes about ten minutes.
+// What clear costs on testnet with 2 open orders and with 500, of which 100 are
+// sealed and 20 of those never opened. Deploys two fresh auctions from the recorded
+// wasm, fills them, clears them and writes deployments/measure.json. Accounts are made for the run; their keys stay in
+// memory. Takes about half an hour.
 //
 //   cd web && npm install && cd .. && node run/measure.mjs
 import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
+import { sealHash } from "./seal.mjs";
 
 const sdk = createRequire(new URL("../web/package.json", import.meta.url))("@stellar/stellar-sdk");
 const { Address, Asset, Contract, Keypair, Operation, TransactionBuilder, nativeToScVal, scValToNative, rpc, Horizon } = sdk;
@@ -20,7 +22,9 @@ const USDC = new Asset(record.quote.code, record.quote.issuer);
 const U = 10_000_000n;
 const TRADERS = 20;
 const EACH = Number(process.env.EACH ?? 25); // orders per trader
+const SEALED = 5; // of those, sealed; the last one is never revealed
 const ORDER_SECS = 600;
+const REVEAL_SECS = 180;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const i128 = (n) => nativeToScVal(n, { type: "i128" });
 const u = (n, type) => nativeToScVal(n, { type });
@@ -92,6 +96,7 @@ async function deploy(deployer) {
         new Address(record.quote.sac).toScVal(),
         u(3600n, "u64"),
         u(BigInt(ORDER_SECS), "u64"),
+        u(BigInt(REVEAL_SECS), "u64"),
         u(10n, "u64"),
         i128(BigInt(s.start_price)),
         u(1, "u32"),
@@ -102,17 +107,47 @@ async function deploy(deployer) {
 }
 
 /** Order n of a trader: buys and sells in turn, one coin, limits up to 20 ticks across the reference. */
-function order(auction, key, n) {
+function pick(n) {
   const reference = BigInt(record.short.start_price);
   const buy = n % 2 === 0;
   const k = BigInt((n * 7) % 21) * (buy ? 1n : -1n);
+  return { side: buy ? 0 : 1, limit: reference + (reference * k) / 10_000n };
+}
+
+function order(auction, key, n) {
+  const { side, limit } = pick(n);
   return new Contract(auction).call(
     "order",
     new Address(key.publicKey()).toScVal(),
-    u(buy ? 0 : 1, "u32"),
+    u(side, "u32"),
     i128(U),
-    i128(reference + (reference * k) / 10_000n),
+    i128(limit),
     u(BigInt(n + 1), "u64"),
+  );
+}
+
+function seal(auction, key, n, salt) {
+  const { side, limit } = pick(n);
+  return new Contract(auction).call(
+    "seal",
+    new Address(key.publicKey()).toScVal(),
+    u(0n, "u64"),
+    u(Buffer.from(sealHash(auction, key.publicKey(), 0, side, U, limit, salt), "hex"), "bytes"),
+    i128(BigInt(record.short.start_price) / 100n + 1n),
+    u(BigInt(n + 1), "u64"),
+  );
+}
+
+function reveal(auction, key, n, salt) {
+  const { side, limit } = pick(n);
+  return new Contract(auction).call(
+    "reveal",
+    new Address(key.publicKey()).toScVal(),
+    u(BigInt(n + 1), "u64"),
+    u(side, "u32"),
+    i128(U),
+    i128(limit),
+    u(Buffer.from(salt, "hex"), "bytes"),
   );
 }
 
@@ -145,6 +180,7 @@ for (const [name, plan] of [["2", [[0, 0], [1, 1]]], ["all", null]]) {
   const auction = await deploy(deployer);
   const started = Date.now();
   let placed = 0;
+  let revealed = 0;
   if (plan) {
     for (const [t, n] of plan) {
       await send(traders[t], order(auction, traders[t], n));
@@ -154,17 +190,25 @@ for (const [name, plan] of [["2", [[0, 0], [1, 1]]], ["all", null]]) {
     // one transaction per account per ledger, so the accounts run side by side
     await Promise.all(
       traders.map(async (key, t) => {
-        for (let n = 0; n < EACH; n++) {
-          await send(key, order(auction, key, n + (t % 2)));
+        const salts = Array.from({ length: SEALED }, () => randomBytes(32).toString("hex"));
+        for (let i = 0; i < EACH; i++) {
+          const n = i + (t % 2);
+          await send(key, i < SEALED ? seal(auction, key, n, salts[i]) : order(auction, key, n));
           if (++placed % 100 === 0) console.log(`  ${placed} orders`);
+        }
+        await sleep(Math.max(0, started + (ORDER_SECS + 8) * 1000 - Date.now()));
+        for (let i = 0; i < SEALED - 1; i++) {
+          await send(key, reveal(auction, key, i + (t % 2), salts[i]));
+          revealed++;
         }
       }),
     );
   }
+  const sealed = plan ? 0 : TRADERS * SEALED;
   console.log(`${auction}: ${placed} orders in ${Math.round((Date.now() - started) / 1000)}s, waiting to clear`);
-  await sleep(Math.max(0, started + (ORDER_SECS + 20) * 1000 - Date.now()));
+  await sleep(Math.max(0, started + (ORDER_SECS + REVEAL_SECS + 20) * 1000 - Date.now()));
   const { hash, value } = await send(deployer, new Contract(auction).call("clear", u(0n, "u64")));
-  const run = { orders: placed, auction, clear_tx: hash, matched: String(value.matched), ...(await cost(hash)) };
+  const run = { orders: placed, sealed, revealed, auction, clear_tx: hash, matched: String(value.matched), ...(await cost(hash)) };
   console.log(run);
   runs.push(run);
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Breaks one money guard at a time in a scratch copy and expects the tests to go
 # red, then runs the untouched copy and expects green. Exit 1 if any mutation survives.
+# run/mutate.sh S runs only the ones whose name starts with S.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:$PATH"
@@ -14,7 +15,9 @@ survived=0
 
 check() { (cd "$work" && timeout 900 cargo test --release -p auction 2>&1); }
 
+only=${1:-}
 break_one() { # name, exact source text, replacement
+  [[ "$1" == "$only"* ]] || return 0
   cp "$work/orig" "$src"
   FROM="$2" TO="$3" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/' "$src"
   if cmp -s "$src" "$work/orig"; then echo "STALE  $1: source text not found"; exit 1; fi
@@ -34,8 +37,8 @@ break_one() { # name, exact source text, replacement
 }
 
 break_one "M1 a buy locks the rounded up cost of its limit" \
-  'mul_ceil(amount, limit_price, SCALE)),' \
-  'amount * limit_price / SCALE),'
+  'mul_ceil(order.amount, order.limit_price, SCALE),' \
+  'order.amount * order.limit_price / SCALE,'
 break_one "M2 a marginal buyer pays on the rounded up share" \
   'order.locked - mul_ceil(high, result.price, SCALE)' \
   'order.locked - mul_ceil(low, result.price, SCALE)'
@@ -79,7 +82,7 @@ break_one "M13 better limits fill first" \
   'margin(&buy, (0..TICKS).rev(), c.matched)' \
   'margin(&buy, 0..TICKS, c.matched)'
 break_one "M14 the previous round is cleared before a new one is priced" \
-  'settle(&env, &mut state, previous);' \
+  'settle(env, &mut state, previous);' \
   'let _ = previous;'
 break_one "M15 a trade resets the tick" \
   'state.dry_from = round + 1;' \
@@ -101,6 +104,49 @@ break_one "M20 an open order cannot be written over" \
   ''
 break_one "M21 a tiny resting order does not shut makers out" \
   'let sell_tick = sell_tick.filter(|_| firm_sell * 10 >= imbalance.buy_left);' \
+  ''
+
+# sealed orders
+break_one "S1 a seal needs the ORDER phase" \
+  'phase_of(&env, &cfg, round) != Phase::Order
+        {' \
+  'false
+        {'
+break_one "S2 no seal without a REVEAL phase to open it in" \
+  'if cfg.reveal_secs == 0' \
+  'if false'
+break_one "S3 a seal opens only for the order it hides" \
+  'if env.crypto().sha256(&content.to_xdr(&env)).to_bytes() != sealed.hash {' \
+  'if false {'
+break_one "S4 the bond must cover the revealed size" \
+  'if sealed.bond < bond_for(&book, amount) {' \
+  'if false {'
+break_one "S5 a seal needs the bond of the smallest order" \
+  'if bond < bond_for(&book, MIN_AMOUNT) {' \
+  'if false {'
+break_one "S6 a late reveal is refused" \
+  'sealed.round != round || phase_of(&env, &cfg, round) != Phase::Reveal' \
+  'sealed.round != round'
+break_one "S7 a seal opens once" \
+  '            .remove(&Key::Sealed(who.clone(), id));' \
+  '            .has(&Key::Sealed(who.clone(), id));'
+break_one "S8 nobody can answer a reveal with a new order" \
+  'if phase == Phase::Clear || phase == Phase::Reveal {' \
+  'if phase == Phase::Clear {'
+break_one "S9 an open order cannot take the id of a sealed one" \
+  '|| store.has(&Key::Sealed(who.clone(), id))' \
+  ''
+break_one "S10 the bond is the whole width of the window" \
+  'let width_bps = 2 * HALF as i128' \
+  'let width_bps = HALF as i128'
+break_one "S11 the bond comes back at the reveal" \
+  'pay(&env, &cfg.quote, &who, sealed.bond);' \
+  ''
+break_one "S12 the bond is taken when the order is sealed" \
+  'lock(&env, &cfg.quote, &who, bond);' \
+  ''
+break_one "S13 a REVEAL phase too short to use is refused" \
+  '|| (1..MIN_REVEAL_SECS).contains(&reveal_secs)' \
   ''
 
 cp "$work/orig" "$src"

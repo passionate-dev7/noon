@@ -1,15 +1,19 @@
 #!/usr/bin/env node
-// Read-only check of deployments/testnet.json against the network. No keys, no
-// dependencies (Node 22). Exit 1 on any mismatch.
+// Read-only check of deployments/ against the network. No keys, no dependencies
+// (Node 22). Exit 1 on any mismatch. testnet.json is the current contract,
+// testnet-v1.json the one before sealed orders.
 //
 // For each recorded round it reads the orders' signed arguments from the chain,
 // works out the price and every fill again with its own code, and compares the
-// result with what the claim transactions actually moved.
+// result with what the claim transactions actually moved. A sealed order must hash
+// to its seal, and the bond of one that never opened must still be in the contract.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { sealHash, strkey, u32 } from "./seal.mjs";
 
 const root = new URL("..", import.meta.url);
-const record = JSON.parse(readFileSync(new URL("deployments/testnet.json", root)));
+const read = (file) => JSON.parse(readFileSync(new URL(`deployments/${file}`, root)));
+let record = read("testnet.json");
 const { rpc: RPC, horizon: HORIZON } = record;
 const SCALE = 10_000_000n;
 
@@ -40,30 +44,23 @@ async function ledgerEntry(key) {
   return out.result.entries?.[0]?.dataJson.contract_data.val ?? null;
 }
 
-// Strkey (C...) to its 32 raw bytes.
-function strkey(s) {
-  let bits = 0;
-  let value = 0;
-  const bytes = [];
-  for (const c of s) {
-    value = ((value << 5) | "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c)) & 0xfff;
-    bits += 5;
-    if (bits >= 8) bytes.push((value >> (bits -= 8)) & 0xff);
-  }
-  return Buffer.from(bytes.slice(1, -2));
-}
-
-const u32 = (n) => Buffer.from([n >>> 24, n >>> 16, n >>> 8, n].map((x) => x & 0xff));
 // LedgerKey for a contract instance: contract data, contract address, instance key, persistent.
 const instanceKey = (id) => Buffer.concat([u32(6), u32(1), strkey(id), u32(20), u32(1)]).toString("base64");
+// The same for what a contract holds of a token: key ["Balance", holder].
+const balanceKey = (token, holder) =>
+  Buffer.concat([
+    u32(6), u32(1), strkey(token), u32(16), u32(1), u32(2),
+    u32(15), u32(7), Buffer.from("Balance\0"), u32(18), u32(1), strkey(holder), u32(1),
+  ]).toString("base64");
 
-// The three argument types an order uses.
+// The argument types an order or a seal uses.
 function scVal(base64) {
   const b = Buffer.from(base64, "base64");
   const type = b.readUInt32BE(0);
   if (type === 3) return BigInt(b.readUInt32BE(4));
   if (type === 5) return b.readBigUInt64BE(4);
   if (type === 10) return (b.readBigInt64BE(4) << 64n) + b.readBigUInt64BE(12);
+  if (type === 13) return b.subarray(8, 8 + b.readUInt32BE(4)).toString("hex");
   if (type === 15) return b.subarray(8, 8 + b.readUInt32BE(4)).toString();
   return null;
 }
@@ -144,10 +141,12 @@ async function round(name, run, config) {
   if (!run || !config) return check(false, `${name} is recorded`);
   const reference = config.start_price;
   // round 0 makers: sent once the ORDER phase of the new auction had ended
-  const makersFrom = Number(config.genesis) + Number(config.order_secs);
+  const cutoff = Number(config.genesis) + Number(config.order_secs);
+  const makersFrom = cutoff + Number(config.reveal_secs ?? 0);
   console.log(`\n${name}: auction ${run.auction}`);
   const orders = [];
   const claims = [];
+  const seals = [];
   let cleared = 0;
   for (const step of run.steps) {
     if (!step.hash) continue;
@@ -161,6 +160,26 @@ async function round(name, run, config) {
         hash: step.hash, id, owner: locked.from, buy: side === 0n, amount, limit,
         locked: stroops(locked.amount), maker: op.closed >= makersFrom,
       });
+    } else if (fn === "seal") {
+      const [, , hash, bond, id] = args;
+      const paid = op.asset_balance_changes[0];
+      seals.push({ owner: paid.from, id, hash, bond, step: step.step });
+      check(stroops(paid.amount) === bond && paid.asset_issuer === record.quote.issuer && op.closed < cutoff, "sealed before the cutoff, only its bond moved", `${bond}`);
+    } else if (fn === "reveal") {
+      const [, id, side, amount, limit, salt] = args;
+      const back = op.asset_balance_changes.find((c) => c.from === run.auction);
+      const locked = op.asset_balance_changes.find((c) => c.to === run.auction);
+      const seal = seals.find((s) => s.id === id && s.owner === locked.from);
+      check(seal?.hash === sealHash(run.auction, locked.from, 0, side, amount, limit, salt), "the revealed order hashes to its seal", seal?.hash);
+      // the whole window, 100 steps of 1 bp in a first round, on the order's size
+      const width = ceil(amount * BigInt(reference), SCALE * 100n);
+      check(seal?.bond >= width && stroops(back.amount) === seal.bond, "the bond covers the price window and came back");
+      check(op.closed >= cutoff && op.closed < makersFrom, "revealed after new orders closed and before makers");
+      if (seal) seal.opened = true;
+      orders.push({
+        hash: step.hash, id, owner: locked.from, buy: side === 0n, amount, limit,
+        locked: stroops(locked.amount), maker: false,
+      });
     } else if (fn === "claim") {
       const owner = op.asset_balance_changes?.[0]?.to;
       claims.push({ hash: step.hash, owner, id: args[1], changes: op.asset_balance_changes ?? [] });
@@ -171,6 +190,15 @@ async function round(name, run, config) {
     // the round number and other orders depend on visitors, so read only the transfers
     check(claims.every((c) => c.changes.length > 0), "every short auction claim paid out");
     return;
+  }
+  if (config.reveal_secs) {
+    check(seals.some((s) => s.opened), "the round has a sealed order that opened");
+    const lost = seals.filter((s) => !s.opened).reduce((t, s) => t + s.bond, 0n);
+    const held = await ledgerEntry(balanceKey(record.quote.sac, run.auction));
+    const amount = BigInt(held?.map.find((e) => e.key.symbol === "amount").val.i128 ?? 0);
+    // rounding leaves a few of the smallest units per order
+    const dust = amount - lost;
+    check(dust >= 0n && dust <= 3n * BigInt(orders.length), `the auction holds the bonds never revealed`, `${lost} USDC units, plus ${dust} from rounding`);
   }
   const outcome = clear(orders, BigInt(reference));
   check(cleared === 1, "the round was cleared once");
@@ -238,10 +266,11 @@ function reading(run, config) {
   );
 }
 
-async function instances() {
+async function instances(current) {
   console.log("contracts");
   const wasm = new URL("target/wasm32v1-none/release/auction.wasm", root);
-  if (existsSync(wasm)) {
+  if (!current) console.log("      built from the source at commit e229202");
+  else if (existsSync(wasm)) {
     const local = createHash("sha256").update(readFileSync(wasm)).digest("hex");
     check(local === record.wasm_hash, "your local build matches the recorded wasm hash", local);
   } else console.log("skip  no local build (stellar contract build), hashes compared with the record only");
@@ -266,7 +295,7 @@ async function instances() {
     check(cfg.base === record.base.sac && cfg.quote === record.quote.sac, `${name} trades TESTEUR against USDC`);
     if (want)
       check(
-        ["period_secs", "order_secs", "imbalance_secs", "start_price", "tick_bps"].every(
+        ["period_secs", "order_secs", "reveal_secs", "imbalance_secs", "start_price", "tick_bps"].every(
           (k) => String(cfg[k]) === String(want[k]),
         ),
         `${name} settings match the record`,
@@ -275,8 +304,10 @@ async function instances() {
   return configs;
 }
 
-async function main() {
-  const configs = await instances();
+async function deployment(file, measured) {
+  record = read(file);
+  console.log(`\n${file}`);
+  const configs = await instances(file === "testnet.json");
   console.log("\nsetup transactions");
   for (const step of record.steps) await operation(step);
   // the demo auction is new, so round 0 is priced around its start price
@@ -284,10 +315,9 @@ async function main() {
   await round("short_run", record.short_run, configs.short);
   await round("size_run", record.size_run, configs.size_run);
   reading(record.size_run, configs.size_run);
-  const measure = new URL("deployments/measure.json", root);
-  if (existsSync(measure)) {
+  if (existsSync(new URL(`deployments/${measured}`, root))) {
     console.log("\ncost of clear");
-    const { wasm_hash, runs } = JSON.parse(readFileSync(measure));
+    const { wasm_hash, runs } = read(measured);
     for (const run of runs) {
       const val = await ledgerEntry(instanceKey(run.auction));
       check(val?.contract_instance.executable.wasm === wasm_hash && wasm_hash === record.wasm_hash, `${run.orders} orders: auction runs the same wasm`);
@@ -299,12 +329,17 @@ async function main() {
       );
     }
   }
+}
+
+async function main() {
+  await deployment("testnet.json", "measure.json");
+  await deployment("testnet-v1.json", "measure-v1.json");
   const offers = await getJson(`${HORIZON}/accounts/${record.base.issuer}/offers`);
   check(
     offers._embedded.records.some((o) => o.selling.asset_code === record.base.code && o.buying.asset_type === "native"),
     "TESTEUR is still on sale for XLM, so a visitor can get it",
   );
-  console.log(failed ? `\n${failed} check(s) failed` : "\nthe recorded round matches");
+  console.log(failed ? `\n${failed} check(s) failed` : "\nevery recorded round matches");
   process.exit(failed ? 1 : 0);
 }
 

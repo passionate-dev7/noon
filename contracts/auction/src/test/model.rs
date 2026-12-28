@@ -13,8 +13,18 @@ use std::vec::Vec as V;
 const SEED: [u8; 32] = [42; 32];
 const TRADERS: usize = 4;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mode {
+    Open,
+    Sealed,
+    /// Sealed and never revealed.
+    Walked,
+}
+
 #[derive(Clone, Debug)]
 struct Op {
+    /// Makers and sessions without a REVEAL phase always place open orders.
+    mode: Mode,
     who: usize,
     buy: bool,
     amount: i128,
@@ -41,12 +51,20 @@ fn op() -> impl Strategy<Value = Op> {
     ];
     let tick = prop_oneof![-3i64..=3, -55i64..=55];
     let jitter = prop_oneof![Just(0i64), -99i64..=99];
-    (0..TRADERS, any::<bool>(), amount, tick, jitter).prop_map(|(who, buy, amount, k, j)| Op {
-        who,
-        buy,
-        amount,
-        offset: k * 100 + j,
-    })
+    let mode = prop_oneof![
+        3 => Just(Mode::Open),
+        2 => Just(Mode::Sealed),
+        1 => Just(Mode::Walked)
+    ];
+    (0..TRADERS, any::<bool>(), amount, tick, jitter, mode).prop_map(
+        |(who, buy, amount, k, j, mode)| Op {
+            mode,
+            who,
+            buy,
+            amount,
+            offset: k * 100 + j,
+        },
+    )
 }
 
 fn plan() -> impl Strategy<Value = V<RoundPlan>> {
@@ -183,12 +201,16 @@ struct Seen {
     band_used: u32,
     small_trades: u32,
     held_back: u32,
+    revealed: u32,
+    walked: u32,
+    refused_reveal: u32,
     guarded: u32,
     unguarded: u32,
 }
 
-fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
-    let w = World::new();
+fn run(sealing: bool, plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
+    let w = World::with_reveal(if sealing { 30 } else { 0 });
+    let makers_from = ORDER + w.reveal;
     w.env.cost_estimate().disable_resource_limits();
     let traders: V<Address> = (0..TRADERS).map(|_| w.trader()).collect();
     let start: V<(i128, i128)> = traders
@@ -203,6 +225,8 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
     let mut next_id = [1u64; TRADERS];
     let mut unclaimed: V<(Open, Payout)> = V::new();
     let mut dust_bound = (0i128, 0i128);
+    // bonds of the traders who walked away
+    let mut lost = 0i128;
 
     for step in plan {
         round += step.gap;
@@ -247,8 +271,21 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
             }};
         }
 
+        let mut seals: V<(&Op, i128, u64, i128)> = V::new();
         for o in &step.orders {
             let limit = limit_of(o);
+            if sealing && o.mode != Mode::Open {
+                // the whole width of the window on the size, rounded up
+                let width = win.reference * 100 * win.tick_bps;
+                let bond = (o.amount * width + 99_999_999_999) / 100_000_000_000;
+                let id = next_id[o.who];
+                next_id[o.who] += 1;
+                let hash = seal_hash(&w, &traders[o.who], round, o, limit);
+                w.c().seal(&traders[o.who], &round, &hash, &bond, &id);
+                wallet[o.who].1 -= bond;
+                seals.push((o, limit, id, bond));
+                continue;
+            }
             match win.level(o.buy, limit) {
                 None => {
                     prop_assert_eq!(
@@ -276,6 +313,30 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
                 wallet[o.who].0 += o.locked;
             }
         }
+        w.at(round, ORDER);
+        for (o, limit, id, bond) in seals {
+            if o.mode == Mode::Walked {
+                lost += bond;
+                seen.walked += 1;
+                continue;
+            }
+            let side = if o.buy { Side::Buy } else { Side::Sell };
+            let salt = BytesN::from_array(&w.env, &[9; 32]);
+            let opened = w
+                .c()
+                .try_reveal(&traders[o.who], &id, &side, &o.amount, &limit, &salt);
+            if win.level(o.buy, limit).is_none() {
+                prop_assert_eq!(opened, Err(Ok(Error::LimitOutsideWindow)));
+                lost += bond;
+                seen.refused_reveal += 1;
+            } else {
+                prop_assert_eq!(opened, Ok(Ok(id)));
+                wallet[o.who].1 += bond;
+                accept!(o, limit, id, limit);
+                next_id[o.who] -= 1;
+                seen.revealed += 1;
+            }
+        }
         if !book.is_empty() {
             prop_assert_eq!(w.c().market().tick_bps as i128, win.tick_bps);
             if win.tick_bps > 1 {
@@ -284,7 +345,7 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
         }
 
         // makers
-        w.at(round, ORDER);
+        w.at(round, makers_from);
         let (cut_price, cut_matched, _) = win.clearing(&book);
         let total =
             |buy: bool| -> i128 { book.iter().filter(|o| o.buy == buy).map(|o| o.amount).sum() };
@@ -381,7 +442,7 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
         }
 
         // clearing
-        w.at(round, ORDER + IMBALANCE);
+        w.at(round, makers_from + IMBALANCE);
         let (price, matched, band_used) = win.clearing(&book);
         seen.unguarded += if has_makers { unguarded } else { 0 };
         seen.band_used += u32::from(band_used);
@@ -478,7 +539,7 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
         let uncleared_needs_claim = !step.claim_now;
         let held = (w.bal(&w.base, &w.id), w.bal(&w.quote, &w.id));
         prop_assert!(
-            held.0 >= owed_base && held.1 >= owed_quote,
+            held.0 >= owed_base && held.1 >= owed_quote + lost,
             "{uncleared_needs_claim}"
         );
         round += 1;
@@ -494,7 +555,8 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
         prop_assert_eq!(w.bal(&w.base, t) - start[i].0, wallet[i].0);
         prop_assert_eq!(w.bal(&w.quote, t) - start[i].1, wallet[i].1);
     }
-    let left = (w.bal(&w.base, &w.id), w.bal(&w.quote, &w.id));
+    // what stays behind is the lost bonds and the rounding dust, nothing else
+    let left = (w.bal(&w.base, &w.id), w.bal(&w.quote, &w.id) - lost);
     prop_assert!(
         left.0 >= 0 && left.0 <= dust_bound.0,
         "base dust {left:?} {dust_bound:?}"
@@ -506,11 +568,27 @@ fn run(plan: &[RoundPlan], seen: &mut Seen) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn seal_hash(w: &World, who: &Address, round: u64, o: &Op, limit: i128) -> BytesN<32> {
+    let side = if o.buy { Side::Buy } else { Side::Sell };
+    let salt = BytesN::from_array(&w.env, &[9; 32]);
+    let content = (
+        w.id.clone(),
+        who.clone(),
+        round,
+        side,
+        o.amount,
+        limit,
+        salt,
+    );
+    let xdr = content.to_xdr(&w.env);
+    w.env.crypto().sha256(&xdr).to_bytes()
+}
+
 #[test]
 fn random_sessions_match_the_model() {
     let mut runner = TestRunner::new_with_rng(
         PropConfig {
-            cases: 700,
+            cases: 900,
             failure_persistence: None,
             ..PropConfig::default()
         },
@@ -518,7 +596,9 @@ fn random_sessions_match_the_model() {
     );
     let seen = RefCell::new(Seen::default());
     runner
-        .run(&plan(), |p| run(&p, &mut seen.borrow_mut()))
+        .run(&(any::<bool>(), plan()), |(sealing, p)| {
+            run(sealing, &p, &mut seen.borrow_mut())
+        })
         .unwrap();
     let s = seen.into_inner();
     std::println!("{s:?}");
@@ -535,6 +615,9 @@ fn random_sessions_match_the_model() {
         s.band_used,
         s.small_trades,
         s.held_back,
+        s.revealed,
+        s.walked,
+        s.refused_reveal,
         s.guarded,
         s.unguarded,
     ] {
