@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { Clock } from '../components/Clock.tsx';
+import { Notice, PageHead, Row, Status, StepItem, Steps, Ticket } from '../components/site.tsx';
 import { ContractLink, TxLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR, MANDATE_RUN } from '../config.ts';
 import { misbehave, open, readMandate, run, sell } from '../lib/agent.ts';
@@ -51,148 +53,172 @@ export function Agent() {
   }, [target, progress]);
   const shown = state?.id === target ? state : null;
   const kit = run.kit;
-  const log = (lines: typeof run.setup) => (
-    <ol className="log" aria-live="polite">
-      {lines.map((l, i) => (
-        <li key={i} className={l.bad ? 'bad' : undefined}>
-          {l.text} {l.hash && <TxLink hash={l.hash} />}
-        </li>
-      ))}
-    </ol>
-  );
+  const log = (lines: typeof run.setup, running: boolean, label: string) =>
+    lines.length > 0 && (
+      <div className="border-t pt-5">
+        <Steps
+          label={label}
+          live
+          items={lines.map(
+            (l, i): StepItem => ({
+              key: i,
+              title: l.text,
+              aside: l.hash ? <TxLink hash={l.hash} /> : undefined,
+              state: l.bad ? 'bad' : running && i === lines.length - 1 ? 'now' : 'done',
+            }),
+          )}
+        />
+      </div>
+    );
+  const tried = Object.keys(run.tries).length;
+  const plan: StepItem[] = [
+    { key: 'open', title: 'Open a mandate', note: 'Three throwaway accounts and one mandate.', state: kit ? 'done' : 'now' },
+    { key: 'bad', title: 'Make it misbehave', note: 'Four calls the mandate must refuse.', state: !kit ? 'todo' : tried >= MISBEHAVE.length ? 'done' : 'now' },
+    { key: 'sell', title: 'Let it sell', note: 'Seal, open, clear and withdraw.', state: kit?.sold ? 'done' : kit ? 'now' : 'todo' },
+  ];
 
   return (
     <>
-      <div className="intro">
-        <h1>Let an agent sell for you.</h1>
-        <p>
-          A mandate is an account of yours on Stellar that holds your euros and names one agent key. The agent can sell them for dollars in
-          this auction, up to a cap per round, never under your lowest price, with a capped amount at risk as bonds. It never holds the euros or
-          the dollars, and the contract refuses everything else.
-        </p>
-      </div>
+      <PageHead title="Let an agent sell for you.">
+        A mandate is an account of yours on Stellar that holds your euros and names one agent key. The agent can sell them for dollars in
+        this auction, up to a cap per round, never under your lowest price, with a capped amount at risk as bonds. It never holds the euros or
+        the dollars, and the contract refuses everything else.
+      </PageHead>
       {!DEPLOYMENT ? (
-        <p className="bad">{LOAD_ERROR}</p>
+        <Notice tone="bad" className="mt-10">
+          {LOAD_ERROR}
+        </Notice>
       ) : (
-        <>
-          <section className="panel" aria-labelledby="open-h">
-            <h2 id="open-h">Open a mandate</h2>
-            <p className="muted">
-              Your browser makes three throwaway testnet accounts: an Owner, an Agent and a Maker. The Owner opens a mandate on the{' '}
-              <ContractLink id={DEPLOYMENT.short}>short auction</ContractLink> and sends it 150 TESTEUR and 20 USDC. The Agent holds neither.
-            </p>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={run.opening || run.selling}
-              onClick={() => void open(DEPLOYMENT!.short)}
-            >
-              {run.opening ? 'Opening' : kit ? 'Open another mandate' : 'Open a mandate'}
-            </button>
-            {log(run.setup)}
-          </section>
-
-          <section className="panel" aria-labelledby="state-h">
-            <h2 id="state-h">The mandate</h2>
-            {!shown ? (
-              <p className="muted">{readError || (target ? 'Reading the mandate from testnet.' : 'Open a mandate to see it here.')}</p>
-            ) : (
-              <>
-                <p className="muted">
-                  {kit ? 'Your mandate, read from testnet every few seconds.' : 'The mandate from a recorded sale, read from testnet. Open your own to try it.'}
-                </p>
-                <dl className="facts">
-                  <dt>Sells</dt>
-                  <dd>euros for dollars, only in this auction</dd>
-                  <dt>Cap per round</dt>
-                  <dd>{money(shown.mandate.terms.sell_cap)} euros</dd>
-                  <dt>Lowest price</dt>
-                  <dd>{price(shown.mandate.terms.min_price)} USDC per euro</dd>
-                  <dt>Bond cap per round</dt>
-                  <dd>{money(shown.mandate.terms.bond_cap)} USDC</dd>
-                  <dt>Used this round</dt>
-                  <dd>
-                    {money(shown.used.sold)} of {money(shown.mandate.terms.sell_cap)} euros offered, {money(shown.used.bonded)} of{' '}
-                    {money(shown.mandate.terms.bond_cap)} USDC bonded
-                  </dd>
-                  <dt>Holds</dt>
-                  <dd>
-                    {money(shown.euros)} euros and {money(shown.dollars)} USDC
-                  </dd>
-                  <dt>Agent</dt>
-                  <dd>{short(shown.mandate.agent)}</dd>
-                  <dt>Contract</dt>
-                  <dd>
-                    <ContractLink id={target!}>{short(target!)}</ContractLink>
-                  </dd>
-                </dl>
-              </>
-            )}
-          </section>
-
-          {!kit && MANDATE_RUN && (
-            <section className="panel" aria-labelledby="rec-h">
-              <h2 id="rec-h">A recorded sale</h2>
-              <p className="muted">
-                An agent sold {money(BigInt(MANDATE_RUN.sold))} euros for {money(BigInt(MANDATE_RUN.received))} USDC from the mandate above.
-                Steps with a link are on the ledger, including an order the mandate refused. The other refusals are the network's answer to a signed call.
+        <div className="mt-10 grid items-start gap-x-12 gap-y-8 lg:grid-cols-[300px_1fr]">
+          <div className="lg:sticky lg:top-24">
+            <Steps items={plan} label="Steps" />
+          </div>
+          <div className="grid min-w-0 gap-8">
+            <Ticket id="open-h" title="Open a mandate" flat>
+              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                Your browser makes three throwaway testnet accounts: an Owner, an Agent and a Maker. The Owner opens a mandate on the{' '}
+                <ContractLink id={DEPLOYMENT.short}>short auction</ContractLink> and sends it 150 TESTEUR and 20 USDC. The Agent holds neither.
               </p>
-              <ol className="log">
-                {MANDATE_RUN.steps.map((s) => (
-                  <li key={s.step}>
-                    {sentence(shorten(s.step))}.{' '}
-                    {s.refused && <>Refused by the mandate. {REFUSALS[errorCode(s.refused)][1]}</>}
-                    {s.failed_tx && (
-                      <>
-                        Failed on the ledger, as it must. <TxLink hash={s.failed_tx} />
-                      </>
-                    )}
-                    {s.hash && <TxLink hash={s.hash} />}
+              <div className={run.setup.length ? 'mb-5' : ''}>
+                <Button size="lg" className="max-sm:w-full" disabled={run.opening || run.selling} onClick={() => void open(DEPLOYMENT!.short)}>
+                  {run.opening ? 'Opening' : kit ? 'Open another mandate' : 'Open a mandate'}
+                </Button>
+              </div>
+              {log(run.setup, run.opening, 'Opening the mandate')}
+            </Ticket>
+
+            <Ticket
+              id="state-h"
+              title="The mandate"
+              flat
+              aside={<Status tone={shown ? 'good' : readError ? 'bad' : 'idle'}>{shown ? 'Read from testnet' : readError ? 'No answer' : 'Waiting'}</Status>}
+            >
+              {!shown ? (
+                <p className="text-[15px] text-muted-foreground">{readError || (target ? 'Reading the mandate from testnet.' : 'Open a mandate to see it here.')}</p>
+              ) : (
+                <>
+                  <p className="mb-5 text-[15px] text-muted-foreground">
+                    {kit ? 'Your mandate, read from testnet every few seconds.' : 'The mandate from a recorded sale, read from testnet. Open your own to try it.'}
+                  </p>
+                  <dl className="grid gap-3">
+                    <Row label="Sells">euros for dollars, only in this auction</Row>
+                    <Row label="Cap per round">{money(shown.mandate.terms.sell_cap)} euros</Row>
+                    <Row label="Lowest price">{price(shown.mandate.terms.min_price)} USDC per euro</Row>
+                    <Row label="Bond cap per round">{money(shown.mandate.terms.bond_cap)} USDC</Row>
+                    <Row label="Used this round">
+                      {money(shown.used.sold)} of {money(shown.mandate.terms.sell_cap)} euros offered, {money(shown.used.bonded)} of{' '}
+                      {money(shown.mandate.terms.bond_cap)} USDC bonded
+                    </Row>
+                    <Row label="Holds">
+                      {money(shown.euros)} euros and {money(shown.dollars)} USDC
+                    </Row>
+                    <Row label="Agent">
+                      <span className="font-mono text-[13px]">{short(shown.mandate.agent)}</span>
+                    </Row>
+                    <Row label="Contract">
+                      <ContractLink id={target!}>{short(target!)}</ContractLink>
+                    </Row>
+                  </dl>
+                </>
+              )}
+            </Ticket>
+
+            {!kit && MANDATE_RUN && (
+              <Ticket id="rec-h" title="A recorded sale" flat>
+                <p className="mb-6 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                  An agent sold {money(BigInt(MANDATE_RUN.sold))} euros for {money(BigInt(MANDATE_RUN.received))} USDC from the mandate above.
+                  Steps with a link are on the ledger, including an order the mandate refused. The other refusals are the network's answer to a signed call.
+                </p>
+                <Steps
+                  label="Recorded sale"
+                  items={MANDATE_RUN.steps.map(
+                    (s): StepItem => ({
+                      key: s.step,
+                      title: `${sentence(shorten(s.step))}.`,
+                      note: (
+                        <>
+                          {s.refused && <>Refused by the mandate. {REFUSALS[errorCode(s.refused)][1]}</>}
+                          {s.failed_tx && <>Failed on the ledger, as it must.</>}
+                        </>
+                      ),
+                      aside: (
+                        <span className="flex flex-wrap gap-x-4">
+                          {s.failed_tx && <TxLink hash={s.failed_tx} />}
+                          {s.hash && <TxLink hash={s.hash} />}
+                        </span>
+                      ),
+                      state: 'done',
+                    }),
+                  )}
+                />
+              </Ticket>
+            )}
+
+            <Ticket id="bad-h" title="Make it misbehave" flat>
+              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                Each button signs the real call with the Agent's key and asks the network what it would do. The answer is the mandate's own.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {MISBEHAVE.map(([key, label]) => (
+                  <Button key={key} variant="outline" size="lg" disabled={!kit || run.trying.has(key)} onClick={() => void misbehave(key)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <ul className="mt-5 grid gap-3 empty:hidden" aria-live="polite">
+                {MISBEHAVE.filter(([key]) => run.tries[key]).map(([key]) => (
+                  <li key={key}>
+                    <Notice tone={run.tries[key].bad ? 'bad' : 'info'}>{run.tries[key].text}</Notice>
                   </li>
                 ))}
-              </ol>
-            </section>
-          )}
+              </ul>
+            </Ticket>
 
-          <section className="panel" aria-labelledby="bad-h">
-            <h2 id="bad-h">Make it misbehave</h2>
-            <p className="muted">
-              Each button signs the real call with the Agent's key and asks the network what it would do. The answer is the mandate's own.
-            </p>
-            <div className="actions">
-              {MISBEHAVE.map(([key, label]) => (
-                <button key={key} type="button" className="btn" disabled={!kit || run.trying.has(key)} onClick={() => void misbehave(key)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <ul className="log">
-              {MISBEHAVE.filter(([key]) => run.tries[key]).map(([key]) => (
-                <li key={key} className={run.tries[key].bad ? 'bad' : undefined}>
-                  {run.tries[key].text}
-                </li>
-              ))}
-            </ul>
-          </section>
+            <Ticket id="sell-h" title="Let it sell" flat>
+              <p className="mb-5 max-w-[68ch] text-[15px] leading-6 text-muted-foreground">
+                The Agent waits for an order phase, seals 100 euros at the owner's lowest price and opens the sale in the reveal window. The Maker
+                buys, the round clears, and the Owner withdraws the dollars. It takes about three minutes; keep this tab open.
+              </p>
+              {live && (
+                <div className="mb-5">
+                  <Clock market={live.market} periodSecs={live.config.period_secs} />
+                </div>
+              )}
+              {!live && error && <p className="mb-5 text-[15px] text-muted-foreground">{error}</p>}
+              <div className={run.sale.length ? 'mb-5' : ''}>
+                <Button size="lg" className="max-sm:w-full" disabled={!kit || kit.sold || run.selling || run.opening} onClick={() => void sell(DEPLOYMENT!.short)}>
+                  {run.selling ? 'Selling' : kit?.sold ? 'Sold' : 'Let it sell'}
+                </Button>
+              </div>
+              {log(run.sale, run.selling, 'The sale')}
+            </Ticket>
 
-          <section className="panel" aria-labelledby="sell-h">
-            <h2 id="sell-h">Let it sell</h2>
-            <p className="muted">
-              The Agent waits for an order phase, seals 100 euros at the owner's lowest price and opens the sale in the reveal window. The Maker
-              buys, the round clears, and the Owner withdraws the dollars. It takes about three minutes; keep this tab open.
-            </p>
-            {live && <Clock market={live.market} periodSecs={live.config.period_secs} />}
-            {!live && error && <p className="muted">{error}</p>}
-            <button type="button" className="btn primary" disabled={!kit || kit.sold || run.selling || run.opening} onClick={() => void sell(DEPLOYMENT!.short)}>
-              {run.selling ? 'Selling' : kit?.sold ? 'Sold' : 'Let it sell'}
-            </button>
-            {log(run.sale)}
-          </section>
-          <p className="small muted">
-            If the agent's key is stolen, the thief can sell up to the cap at the lowest price in each round and lose the bonds. Caps of 0 stop
-            new orders. The Maker in this run is ours.
-          </p>
-        </>
+            <Notice tone="warn">
+              If the agent's key is stolen, the thief can sell up to the cap at the lowest price in each round and lose the bonds. Caps of 0 stop
+              new orders. The Maker in this run is ours.
+            </Notice>
+          </div>
+        </div>
       )}
     </>
   );
