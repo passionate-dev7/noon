@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { SizeRun } from '../config.ts';
 import { CLEAR, SELL, lastCleared, recordedRound } from '../lib/auction.ts';
-import { money, percent, price } from '../lib/format.ts';
+import { UNIT } from '../lib/depth.ts';
+import { money, price } from '../lib/format.ts';
 import { Book } from './Book.tsx';
 import { ContractLink, TxLink } from './TxLink.tsx';
 
@@ -19,7 +20,7 @@ export function LastRound({ daily, shortRounds, run }: { daily: string; shortRou
 
   return (
     <section className="panel" aria-labelledby="last-h">
-      <h2 id="last-h">{run ? `${money(BigInt(run.sold))} euros sold in one round` : 'Latest cleared round'}</h2>
+      <h2 id="last-h">{run ? `Every order in the ${(BigInt(run.sold) / UNIT).toLocaleString('en-US')} euro round` : 'Latest cleared round'}</h2>
       {error ? (
         <p className="bad">{error}</p>
       ) : round === undefined ? (
@@ -34,14 +35,6 @@ export function LastRound({ daily, shortRounds, run }: { daily: string; shortRou
             <ContractLink id={round.id}>{run ? 'auction' : round.id === daily ? 'daily auction' : 'short-round auction'}</ContractLink>.{' '}
             <TxLink hash={round.tx} />
           </p>
-          {run && (
-            <p>
-              Every account in this round is ours and we chose the bids, so it shows the mechanism at this size, not that makers will come.
-              The price is {percent(Math.abs(Number(round.result.price) / Number(run.reference.start_price) - 1))} from the mainnet rate read
-              minutes before, when selling the same size on mainnet lost {percent(run.reference.mainnet_loss)} (ledgers{' '}
-              {run.reference.mainnet_ledgers.join(' to ')}).
-            </p>
-          )}
           {round.orders.length === 0 && run ? (
             <ul className="rows">
               {run.fills.map((f) => (

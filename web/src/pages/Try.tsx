@@ -36,8 +36,9 @@ export function Try() {
       <div className="intro">
         <h1>Play a whole round.</h1>
         <p>
-          Your browser makes four throwaway testnet accounts: a treasurer selling euros, an importer buying them, and two makers who
-          compete for the rest. No wallet and no sign-up. It takes a few minutes; keep this tab open.
+          Your browser makes five throwaway testnet accounts: a treasurer who seals the sale of 1,000 euros and opens it after the cutoff, an
+          importer who buys 300 openly, a walker who seals an order and never opens it, and two makers who compete for the rest. No wallet and
+          no sign-up. It takes a few minutes; keep this tab open.
         </p>
       </div>
       {!DEPLOYMENT ? (

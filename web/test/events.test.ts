@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clearedRound, type Event } from '../src/lib/events.ts';
+import { clearedRound, sealedOrders, type Event } from '../src/lib/events.ts';
 
 const ev = (name: string, owner: string, round: bigint, data: object, tx: string): Event => ({ topics: [name, owner, round], data, tx });
 const placed = (owner: string, round: bigint, id: bigint) =>
@@ -27,4 +27,26 @@ test('the newest round that traded is picked, with fills and without cancelled o
 test('a named round that did not trade, or no round at all, gives nothing', () => {
   assert.equal(clearedRound(log, 2n), null);
   assert.equal(clearedRound([]), null);
+});
+
+const sealed = (owner: string, round: bigint, id: bigint, bond: bigint) =>
+  ev('order_sealed', owner, round, { id, hash: new Uint8Array(32), bond }, `s${owner}${id}`);
+
+test('a sealed order is revealed only by an order_placed of the same owner and id', () => {
+  const found = sealedOrders([
+    sealed('A', 1n, 7n, 100n),
+    sealed('B', 1n, 7n, 200n),
+    sealed('A', 1n, 8n, 300n),
+    placed('A', 1n, 7n),
+    placed('B', 1n, 9n),
+  ]);
+  assert.deepEqual(
+    found.map((s) => [s.owner, s.id, s.bond, s.tx, s.revealed]),
+    [
+      ['A', 7n, 100n, 'sA7', true],
+      ['B', 7n, 200n, 'sB7', false],
+      ['A', 8n, 300n, 'sA8', false],
+    ],
+  );
+  assert.equal(found[0].round, 1n);
 });

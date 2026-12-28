@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { duration, utc } from '../lib/format.ts';
-import { IMBALANCE, ORDER, type Market } from '../lib/auction.ts';
+import { IMBALANCE, ORDER, REVEAL, type Market } from '../lib/auction.ts';
 
 export function useNow() {
   const [now, setNow] = useState(() => Date.now() / 1000);
@@ -16,9 +16,11 @@ export function Clock({ market, periodSecs }: { market: Market; periodSecs: bigi
   const [end, label, next] =
     market.phase === ORDER
       ? [Number(market.order_ends_at), 'until orders close', 'Anyone can send an order now.']
-      : market.phase === IMBALANCE
-        ? [Number(market.imbalance_ends_at), 'until makers close', 'Makers are filling what is left over.']
-        : [Number(market.round_ends_at), 'until the next round', 'This round is closed. Its price can be settled.'];
+      : market.phase === REVEAL
+        ? [Number(market.reveal_ends_at), 'until sealed orders must open', 'Sealed orders open now. No new order can come in.']
+        : market.phase === IMBALANCE
+          ? [Number(market.imbalance_ends_at), 'until makers close', 'Makers are filling what is left over.']
+          : [Number(market.round_ends_at), 'until the next round', 'This round is closed. Its price can be settled.'];
   const left = end - now;
   // the dial empties towards the cutoff
   const share = Math.min(1, Math.max(0, left / Number(periodSecs)));

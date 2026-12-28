@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as a from './auction.ts';
+import { placedOrders, sealedOrders } from './events.ts';
 
 export type Live = {
   config: a.Config;
@@ -7,17 +8,27 @@ export type Live = {
   imbalance: a.Imbalance;
   result: a.RoundResult | null;
   orders: a.Placed[];
+  /** sealed orders of this round that are still closed */
+  sealed: a.SealedOrder[];
 };
 
 export async function readLive(id: string, config?: a.Config): Promise<Live> {
   const c = config ?? (await a.config(id));
   const market = await a.market(id);
-  const [imbalance, result, all] = await Promise.all([
+  const [imbalance, result, found] = await Promise.all([
     a.imbalance(id, market.round),
     market.phase === a.CLEAR ? a.result(id, market.round) : null,
-    a.orders(id, a.roundStart(c, market.round)),
+    a.events(id, a.roundStart(c, market.round)),
   ]);
-  return { config: c, market, imbalance, result, orders: all.filter((o) => o.round === market.round) };
+  const here = (o: { round: bigint }) => o.round === market.round;
+  return {
+    config: c,
+    market,
+    imbalance,
+    result,
+    orders: placedOrders(found).filter(here),
+    sealed: sealedOrders(found).filter((s) => here(s) && !s.revealed),
+  };
 }
 
 /** The running round, read again every 6 seconds while the page is visible. */

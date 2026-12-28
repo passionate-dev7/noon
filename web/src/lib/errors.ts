@@ -21,7 +21,12 @@ export const CODES: Record<number, [name: string, text: string]> = {
   10: ['NoOrders', 'This round has no result.'],
   11: ['NoOrder', 'This order does not exist any more: cancelled or already claimed.'],
   12: ['DuplicateOrder', 'You already have an open order under this number. Send it again.'],
+  13: ['BondTooSmall', 'The bond is too small for this size.'],
+  14: ['WrongReveal', 'This does not match the sealed order.'],
 };
+
+/** True when the network certainly did not take the transaction: it was never sent, or it was refused. */
+export const notSent = (err: unknown) => !(err as UserError)?.hash || (err as { refused?: boolean }).refused === true;
 
 export const errorCode = (err: unknown) => Number(/Error\(Contract, #(\d+)\)/.exec(String(err))?.[1] ?? 0);
 

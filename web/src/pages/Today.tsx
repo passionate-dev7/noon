@@ -1,4 +1,5 @@
 import { Book } from '../components/Book.tsx';
+import { Compare } from '../components/Compare.tsx';
 import { Clock } from '../components/Clock.tsx';
 import { Depth } from '../components/Depth.tsx';
 import { LastRound } from '../components/LastRound.tsx';
@@ -15,11 +16,13 @@ export function Today() {
       <div className="intro">
         <h1>Once a day, every euro and dollar order meets at one price.</h1>
         <p>
-          Noon is an auction between a euro token and a dollar token, built for EURC and USDC. Traders send orders first, then market makers
-          compete to fill what is left over. Everyone who trades gets the same rate. <a href="#/try">Run a full round yourself.</a>
+          Large orders can stay sealed until no new order can answer them. Then market makers compete to fill what is left over, and everyone
+          who trades gets the same rate. <a href="#/try">Run a full round yourself in a few minutes.</a>
         </p>
       </div>
+      {DEPLOYMENT?.sizeRun && <Compare run={DEPLOYMENT.sizeRun} />}
       {DEPLOYMENT && empty && <LastRound daily={DEPLOYMENT.daily} shortRounds={DEPLOYMENT.short} run={DEPLOYMENT.sizeRun} />}
+      <Depth />
       <section className="panel" aria-labelledby="book-h">
         <h2 id="book-h">The daily auction</h2>
         {!DEPLOYMENT ? (
@@ -43,7 +46,6 @@ export function Today() {
           </>
         )}
       </section>
-      <Depth />
     </>
   );
 }

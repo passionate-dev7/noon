@@ -1,10 +1,11 @@
-// One full short round, played from the browser by four throwaway testnet accounts.
+// One full short round, played from the browser by five throwaway testnet accounts.
 import { Keypair } from '@stellar/stellar-sdk';
 import * as a from './auction.ts';
 import { balance, buyWithXlm, friendbot, keypairSigner, sellForXlm, trust, type Signer } from './chain.ts';
 import { UNIT, toDecimal } from './depth.ts';
 import { CODES, UserError, errorCode } from './errors.ts';
 import { money, percent, price } from './format.ts';
+import { bondFor, sealHash, type Hidden } from './seal.ts';
 
 export type Line = { text: string; hash?: string };
 export type Log = (line: Line) => void;
@@ -13,11 +14,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (unix: number) => sleep(Math.max(0, unix * 1000 - Date.now()));
 const min = (x: bigint, y: bigint) => (x < y ? x : y);
 
+// euros: what the player buys with dollars; sealed: the size of the order it seals, which needs a bond
 export const PLAYERS = [
-  { name: 'Treasurer', base: '1000', euros: null },
-  { name: 'Importer', base: null, euros: 300n },
-  { name: 'Maker A', base: '700', euros: 700n },
-  { name: 'Maker B', base: '400', euros: 400n },
+  { name: 'Treasurer', base: '1000', euros: null, sealed: 1000n },
+  { name: 'Importer', base: null, euros: 300n, sealed: null },
+  { name: 'Maker A', base: '700', euros: 700n, sealed: null },
+  { name: 'Maker B', base: '400', euros: 400n, sealed: null },
+  { name: 'Walker', base: null, euros: 20n, sealed: 20n },
 ] as const;
 // a round that trades 1,000 euros or more moves the reference and resets the tick
 
@@ -35,30 +38,34 @@ async function refused(label: string, call: () => Promise<unknown>, expect: numb
 
 export async function playRound(id: string, log: Log) {
   const config = await a.config(id);
+  if (config.reveal_secs === 0n) throw new UserError('This auction has no reveal window, so it takes no sealed orders.');
   const { base, quote } = await a.assets(config);
-  const { reference } = await a.market(id);
+  const { reference, tick_bps } = await a.market(id);
+  // a bond grows with the tick and the tick can double before the round starts, so fund the bond for twice the tick
+  const bondTick = Math.min(16, tick_bps * 2);
   // each buyer gets 2% over the reference, enough for its limit on any tick size
-  const dollars = (euros: bigint) => String((euros * reference * 102n) / (100n * a.SCALE) + 1n);
+  const dollars = (euros: bigint) => ((euros * reference * 102n) / (100n * a.SCALE) + 1n) * UNIT;
   const players: Signer[] = PLAYERS.map((p) => keypairSigner(Keypair.random().secret(), p.name));
-  const [treasurer, importer, makerA, makerB] = players;
+  const [treasurer, importer, makerA, makerB, walker] = players;
 
-  log({ text: 'Creating four testnet accounts and buying their test money. About half a minute.' });
+  log({ text: 'Creating five testnet accounts and buying their test money. About half a minute.' });
   await Promise.all(
     players.map(async (s, i) => {
       const p = PLAYERS[i];
       await friendbot(s.address);
       await trust(s, [base, quote]);
-      const wants = [
+      const usdc = (p.euros ? dollars(p.euros) : 0n) + (p.sealed ? bondFor(reference, bondTick, p.sealed * UNIT) : 0n);
+      const sent = await buyWithXlm(s, [
         ...(p.base ? [{ asset: base, amount: p.base }] : []),
-        ...(p.euros ? [{ asset: quote, amount: dollars(p.euros) }] : []),
-      ];
-      const sent = await buyWithXlm(s, wants);
-      log({ text: `${s.name} holds ${wants.map((w) => `${w.amount} ${w.asset.getCode()}`).join(' and ')}.`, hash: sent.hash });
+        ...(usdc ? [{ asset: quote, amount: toDecimal(usdc) }] : []),
+      ]);
+      const held = [p.base && `${p.base} ${base.getCode()}`, usdc && `${money(usdc)} ${quote.getCode()}`].filter(Boolean);
+      log({ text: `${s.name} holds ${held.join(' and ')}.`, hash: sent.hash });
     }),
   );
 
-  // start early in an order phase so both orders land before it closes
-  const need = Math.min(30, Number(config.order_secs) * 0.6);
+  // start early in an order phase so every order lands before it closes
+  const need = Math.min(35, Number(config.order_secs) * 0.6);
   let m = await a.market(id);
   while (m.phase !== a.ORDER || Number(m.order_ends_at) - Date.now() / 1000 < need) {
     log({ text: `Waiting for the next round to open (${Math.ceil(Number(m.round_ends_at) - Date.now() / 1000)} s).` });
@@ -68,18 +75,51 @@ export async function playRound(id: string, log: Log) {
   const round = m.round;
   const ids: { signer: Signer; order: bigint }[] = [];
   // limits are set in basis points from the reference: a tick can be 1 to 16 of them
+  const limitAt = (bps: number) => a.priceAt(m, Math.sign(bps) * Math.max(1, Math.round(Math.abs(bps) / m.tick_bps)));
   const send = async (signer: Signer, side: number, amount: bigint, bps: number) => {
-    const ticks = Math.sign(bps) * Math.max(1, Math.round(Math.abs(bps) / m.tick_bps));
-    const limit = a.priceAt(m, ticks);
+    const limit = limitAt(bps);
     const sent = await a.placeOrder(signer, id, side, amount, limit);
     ids.push({ signer, order: sent.value as bigint });
     log({ text: `${signer.name} ${side === a.SELL ? 'sells' : 'buys'} ${money(amount)} euros, limit ${price(limit)}.`, hash: sent.hash });
   };
+  // the chain gets a hash and a bond; the trader keeps what it needs to open the order
+  const seal = async (signer: Signer, side: number, amount: bigint, bps: number) => {
+    const hidden: Hidden = { round, side, amount, limit: limitAt(bps), salt: crypto.getRandomValues(new Uint8Array(32)) };
+    const bond = bondFor(m.reference, m.tick_bps, amount);
+    const order = a.newId();
+    const sent = await a.seal(signer, id, round, sealHash(id, signer.address, hidden), bond, order);
+    log({ text: `${signer.name} seals an order and locks a bond of ${money(bond)} USDC.`, hash: sent.hash });
+    return { signer, order, hidden, bond };
+  };
 
   log({ text: `Round ${round} is open. Traders send orders.` });
-  await Promise.all([send(treasurer, a.SELL, 1000n * UNIT, -20), send(importer, a.BUY, 300n * UNIT, 10)]);
+  const [sold, walked] = await Promise.all([
+    seal(treasurer, a.SELL, 1000n * UNIT, -20),
+    seal(walker, a.BUY, 20n * UNIT, 10),
+    send(importer, a.BUY, 300n * UNIT, 10),
+  ]);
+  const seen = await a.imbalance(id, round);
+  log({
+    text: `The public book shows ${money(seen.buy_left)} euros wanted and ${money(seen.sell_left)} euros offered. The 1,000 euro sale is not in it: the contract holds only its hash.`,
+  });
 
   await until(Number(m.order_ends_at) + 3);
+  while ((await a.market(id)).phase !== a.REVEAL) {
+    if (Date.now() / 1000 > Number(m.reveal_ends_at) - 5)
+      throw new UserError('The reveal window was missed. The sealed orders stay closed and their bonds stay in the contract. Run it again.');
+    await sleep(1000);
+  }
+  const before = (await balance(config.quote, treasurer.address)) ?? 0n;
+  const opened = await a.reveal(treasurer, id, sold.order, sold.hidden);
+  ids.push({ signer: treasurer, order: sold.order });
+  const back = ((await balance(config.quote, treasurer.address)) ?? 0n) - before;
+  if (back !== sold.bond) throw new UserError(`The Treasurer's bond did not come back in full: ${money(back)} of ${money(sold.bond)} USDC.`, opened.hash);
+  log({
+    text: `Treasurer opens the sealed sale: ${money(sold.hidden.amount)} euros, limit ${price(sold.hidden.limit)}. The bond of ${money(back)} USDC comes back.`,
+    hash: opened.hash,
+  });
+
+  await until(Number(m.reveal_ends_at) + 3);
   const imb = await a.imbalance(id, round);
   const side = imb.sell_left > 0n ? a.BUY : a.SELL;
   const left = side === a.BUY ? imb.sell_left : imb.buy_left;
@@ -117,6 +157,10 @@ export async function playRound(id: string, log: Log) {
   });
 
   await refused('clearing the same round twice', () => a.simulateClear(id, round), 9, log);
+  await refused('a late reveal by the Walker', () => a.simulateReveal(id, walker.address, walked.order, walked.hidden), 5, log);
+  const kept = await a.getSealed(id, walker.address, walked.order);
+  if (!kept) throw new UserError("The Walker's bond left the contract, but nobody could collect it.");
+  log({ text: `The Walker never opened its order, so its bond of ${money(kept.bond)} USDC stays in the contract.` });
 
   for (const { signer, order } of ids) {
     const sent = await a.claim(signer, id, order);

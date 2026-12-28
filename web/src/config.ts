@@ -10,10 +10,11 @@ export const EXPLORER = 'https://stellar.expert/explorer/testnet';
 export type SizeRun = {
   auction: string;
   run_at: string;
+  clearing_price: string;
   sold: string;
   steps: { step: string; hash: string }[];
   fills: { address: string; filled: string; testeur: string; usdc: string; claim_tx: string }[];
-  reference: { start_price: string; mainnet_loss: number; mainnet_ledgers: number[] };
+  reference: { start_price: string; read_at?: string; mainnet_usdc: string; mainnet_loss: number; mainnet_ledgers: number[] };
 };
 
 export type Deployment = { daily: string; short: string; sizeRun?: SizeRun };

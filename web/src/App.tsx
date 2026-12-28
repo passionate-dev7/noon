@@ -48,7 +48,10 @@ export function App() {
         <Page />
       </main>
       <footer>
-        <p>Orders are public, so others see the imbalance before the price is set. A limit protects you from a bad price, not from being seen.</p>
+        <p>
+          Open orders are public, sealed ones until they are revealed. Everyone sees the leftover size before the price is set. A limit protects
+          you from a bad price, not from being seen.
+        </p>
         <p>Auctions run on testnet. Mainnet figures are read only.</p>
       </footer>
     </>

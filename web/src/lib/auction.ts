@@ -1,9 +1,10 @@
-import { Asset, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Asset, nativeToScVal, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { addr, i128, invoke, server, u32, u64, view, withTimeout, type Progress, type Signer } from './chain.ts';
 import { errorCode } from './errors.ts';
 import type { SizeRun } from '../config.ts';
-import { clearedRound, placedOrders, type Event, type Placed } from './events.ts';
-export type { Placed };
+import type { Hidden } from './seal.ts';
+import { clearedRound, placedOrders, type Event, type Placed, type SealedOrder } from './events.ts';
+export type { Placed, SealedOrder };
 
 export const SCALE = 10_000_000n;
 export const BUY = 0;
@@ -11,6 +12,7 @@ export const SELL = 1;
 export const ORDER = 0;
 export const IMBALANCE = 1;
 export const CLEAR = 2;
+export const REVEAL = 3;
 
 export type Config = {
   base: string;
@@ -18,6 +20,8 @@ export type Config = {
   genesis: bigint;
   period_secs: bigint;
   order_secs: bigint;
+  /** 0 when sealed orders are off, and on contracts deployed before they existed */
+  reveal_secs: bigint;
   imbalance_secs: bigint;
   start_price: bigint;
   tick_bps: number;
@@ -26,6 +30,7 @@ export type Market = {
   round: bigint;
   phase: number;
   order_ends_at: bigint;
+  reveal_ends_at: bigint;
   imbalance_ends_at: bigint;
   round_ends_at: bigint;
   reference: bigint;
@@ -38,16 +43,34 @@ export type Market = {
 export type Imbalance = { price: bigint; matched: bigint; buy_left: bigint; sell_left: bigint };
 export type Order = { round: bigint; owner: string; side: number; amount: bigint; limit_price: bigint; tick: number; locked: bigint };
 export type RoundResult = { price: bigint; matched: bigint; reference: bigint; tick_bps: number };
+export type Sealed = { round: bigint; hash: Uint8Array; bond: bigint };
 export type Payout = { filled: bigint; base: bigint; quote: bigint };
 
-export const config = (id: string) => view<Config>(id, 'config');
-export const market = (id: string) => view<Market>(id, 'market');
+// an older deployment has neither field: it has no reveal phase, so that phase ends where orders end
+export const config = async (id: string): Promise<Config> => {
+  const c = await view<Config>(id, 'config');
+  return { ...c, reveal_secs: c.reveal_secs ?? 0n };
+};
+export const market = async (id: string): Promise<Market> => {
+  const m = await view<Market>(id, 'market');
+  return { ...m, reveal_ends_at: m.reveal_ends_at ?? m.order_ends_at };
+};
 export const imbalance = (id: string, round: bigint) => view<Imbalance>(id, 'imbalance', [u64(round)]);
 
 /** null when the order was cancelled or claimed */
 export async function getOrder(id: string, owner: string, order: bigint): Promise<Order | null> {
   try {
     return await view<Order>(id, 'get_order', [addr(owner), u64(order)]);
+  } catch (err) {
+    if (errorCode(err) === 11) return null;
+    throw err;
+  }
+}
+
+/** null when the order was revealed or never sealed */
+export async function getSealed(id: string, owner: string, order: bigint): Promise<Sealed | null> {
+  try {
+    return await view<Sealed>(id, 'get_sealed', [addr(owner), u64(order)]);
   } catch (err) {
     if (errorCode(err) === 11) return null;
     throw err;
@@ -80,10 +103,24 @@ export async function assets(c: Config): Promise<{ base: Asset; quote: Asset }> 
 }
 
 /** The caller picks the order id before signing, so two orders prepared at once never collide. */
-const newId = () => crypto.getRandomValues(new BigUint64Array(1))[0];
+export const newId = () => crypto.getRandomValues(new BigUint64Array(1))[0];
 
 export const placeOrder = (signer: Signer, id: string, side: number, amount: bigint, limit: bigint, progress?: Progress) =>
   invoke(signer, id, 'order', [addr(signer.address), u32(side), i128(amount), i128(limit), u64(newId())], progress);
+export const seal = (signer: Signer, id: string, round: bigint, hash: Uint8Array, bond: bigint, order: bigint, progress?: Progress) =>
+  invoke(signer, id, 'seal', [addr(signer.address), u64(round), nativeToScVal(hash, { type: 'bytes' }), i128(bond), u64(order)], progress);
+export const reveal = (signer: Signer, id: string, order: bigint, h: Hidden, progress?: Progress) =>
+  invoke(signer, id, 'reveal', revealArgs(signer.address, order, h), progress);
+/** Simulation only, like simulateOrder. */
+export const simulateReveal = (id: string, who: string, order: bigint, h: Hidden) => view<bigint>(id, 'reveal', revealArgs(who, order, h));
+const revealArgs = (who: string, order: bigint, h: Hidden) => [
+  addr(who),
+  u64(order),
+  u32(h.side),
+  i128(h.amount),
+  i128(h.limit),
+  nativeToScVal(h.salt, { type: 'bytes' }),
+];
 export const cancel = (signer: Signer, id: string, order: bigint, progress?: Progress) =>
   invoke(signer, id, 'cancel', [addr(signer.address), u64(order)], progress);
 export const clear = (signer: Signer, id: string, round: bigint, progress?: Progress) =>
@@ -141,6 +178,8 @@ export async function recordedRound(run: SizeRun) {
 export const orders = async (contract: string, since: number) => placedOrders(await events(contract, since));
 
 export const roundStart = (c: Config, round: bigint) => Number(c.genesis + round * c.period_secs);
+/** When the makers' phase of a round ends: the earliest a round can be cleared. */
+export const imbalanceEnd = (c: Config, round: bigint) => roundStart(c, round) + Number(c.order_secs + c.reveal_secs + c.imbalance_secs);
 
 /** The price `ticks` steps away from the reference, as the contract builds its grid. */
 export const priceAt = (m: Pick<Market, 'reference' | 'tick_bps'>, ticks: number) => m.reference + (m.reference * BigInt(ticks) * BigInt(m.tick_bps)) / 10_000n;

@@ -1,9 +1,10 @@
-import { IMBALANCE, priceAt } from '../lib/auction.ts';
+import { IMBALANCE, ORDER, REVEAL, priceAt } from '../lib/auction.ts';
 import { levels, meet, type Level } from '../lib/book.ts';
 import { money, price } from '../lib/format.ts';
 import type { Live } from '../lib/live.ts';
 
 type Shown = Pick<Live, 'result' | 'orders'> & {
+  sealed?: Live['sealed'];
   market: Pick<Live['market'], 'reference' | 'tick_bps' | 'phase'>;
   imbalance?: Live['imbalance'];
 };
@@ -20,6 +21,8 @@ export function Book({ live }: { live: Shown }) {
   const at = (l: Level) => priceAt(market, l.tick - 50);
   const above = rows.filter((l) => at(l) > meetAt);
   const below = rows.filter((l) => at(l) <= meetAt);
+  const closed = live.sealed?.length ?? 0;
+  const bonds = (live.sealed ?? []).reduce((n, s) => n + s.bond, 0n);
 
   const bar = (v: bigint, kind: 'euro' | 'dollar') =>
     v > 0n && (
@@ -64,6 +67,12 @@ export function Book({ live }: { live: Shown }) {
           {below.map(row)}
         </tbody>
       </table>
+      {closed > 0 && (market.phase === ORDER || market.phase === REVEAL) && (
+        <p className="muted small">
+          {closed === 1 ? '1 sealed order is waiting. Its' : `${closed} sealed orders are waiting. Their`} side, size and limit are hidden. Bonds held:{' '}
+          {money(bonds)} USDC.
+        </p>
+      )}
       <p className="muted small">
         {rows.length === 0
           ? 'No orders in this round yet. '
