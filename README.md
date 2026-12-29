@@ -62,6 +62,8 @@ This builds the contracts, deploys your own auction on testnet and plays one ful
 | Mandate, the account an agent may only sell from | [CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE](https://stellar.expert/explorer/testnet/contract/CBOQ37I7KQJOGTA46IB6HJ7BTVQ52DOFV56EGBD4ORSY2D2GQMS3YHOE) |
 | The 100,000 sale | [CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK](https://stellar.expert/explorer/testnet/contract/CCL6LQBF425APA4NKAFZBI3FOUVBRLRIMDVQJ3AJOBKRUHNCZHLFK2ZK) |
 
+The daily auction's round of 2026-12-29, played by our own accounts. An agent sealed a sale of 1,000 euros [48934a1d…](https://stellar.expert/explorer/testnet/tx/48934a1d6218709cbaf31e49d71c8f10fa32864f59b502dd5a97db2ca03f0dbe) and opened it after the 10:30 cutoff [3c30651a…](https://stellar.expert/explorer/testnet/tx/3c30651a06f2eec73af30756f5fcceaff16889ef2d590cd79abc02c08cb4cb84). Two makers bid during the last hour [51265b62…](https://stellar.expert/explorer/testnet/tx/51265b62007086eca2b2e52fd9cc643b7c720f86fe9e9c8c6bd68f00908409f1) [d19378e1…](https://stellar.expert/explorer/testnet/tx/d19378e1765a73e0d71d0d9ad930b4d47a5d22cc9714a85459e1b953eb950bed). One transaction at 12:00:06 UTC set **1.0641612** USDC per euro for everyone [5f6e9340…](https://stellar.expert/explorer/testnet/tx/5f6e934083c92fde910082fec473cf69a82e9ebd67d7d5545c360ab96cd140d0).
+
 The 100,000 sale, step by step:
 
 1. The seller seals the order. Only a hash and a bond of 1,065.23 USDC are public: [bec2a6f9…](https://stellar.expert/explorer/testnet/tx/bec2a6f92b7b36246b05e5d5f3495021897c4b256a3b5a2834a6e33a2a36b144)

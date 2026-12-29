@@ -20,7 +20,7 @@ export function Clock({ market, periodSecs }: { market: Market; periodSecs: bigi
         ? [Number(market.reveal_ends_at), 'until sealed orders must open', 'Sealed orders open now. No new order can come in.']
         : market.phase === IMBALANCE
           ? [Number(market.imbalance_ends_at), 'until makers close', 'Makers are filling what is left over.']
-          : [Number(market.round_ends_at), 'until the next round', 'This round is closed. Its price can be settled.'];
+          : [Number(market.round_ends_at), 'until the next round', 'This round is closed. New orders open in the next one.'];
   const left = end - now;
   // the dial empties towards the cutoff
   const share = Math.min(1, Math.max(0, left / Number(periodSecs)));
