@@ -385,5 +385,69 @@
         "claim_tx": "47f4451c3db44f81516c4bdcd42ff87f28992d5d743d855d66283bcdc47db422"
       }
     ]
+  },
+  "daily_run": {
+    "auction": "CAW55LZLFYJ37DXAZZWIYGMKX5IONW6WUDC7TN5LAT3K3RDZ7Z6Y3P33",
+    "mandate": "CBCWEECEJDYEPGXURDGGROQN27CI3HFQZIOJGH3RTE6PIUUX55GANOHM",
+    "run_at": "2026-12-29T12:00:32Z",
+    "clearing_price": "10641612",
+    "steps": [
+      {
+        "step": "the owner opens a mandate for the daily auction",
+        "hash": "0f93fbc0fbbe1778e4ac71d698f73c9860fb788d6a45189aa3dc19c5b13b17e2"
+      },
+      {
+        "step": "the owner puts in 1,000 TESTEUR",
+        "hash": "f4d46d500a38365d3b7d3e9c9c479ef7270c8bfe3d943cf8c65744ea395b9b4f"
+      },
+      {
+        "step": "the owner puts in 20 USDC for the bond",
+        "hash": "347aa9d4086601eae138287c9a165b0e87b70bfeca8c093a4c0c3145423cd7f4"
+      },
+      {
+        "step": "the agent seals the sale of 1,000 euros",
+        "hash": "48934a1d6218709cbaf31e49d71c8f10fa32864f59b502dd5a97db2ca03f0dbe"
+      },
+      {
+        "step": "an importer buys 300 euros openly",
+        "hash": "d94b3edfbfada8d31f9a79e6d9531887b985803a38e73b6a260cc72673d94ab8"
+      },
+      {
+        "step": "the agent opens the sale after the cutoff",
+        "hash": "3c30651a06f2eec73af30756f5fcceaff16889ef2d590cd79abc02c08cb4cb84"
+      },
+      {
+        "step": "maker A buys up to 700 euros",
+        "hash": "51265b62007086eca2b2e52fd9cc643b7c720f86fe9e9c8c6bd68f00908409f1"
+      },
+      {
+        "step": "maker B buys up to 400 euros",
+        "hash": "d19378e1765a73e0d71d0d9ad930b4d47a5d22cc9714a85459e1b953eb950bed"
+      },
+      {
+        "step": "clear round 0, anyone may call",
+        "hash": "5f6e934083c92fde910082fec473cf69a82e9ebd67d7d5545c360ab96cd140d0"
+      },
+      {
+        "step": "claim for the mandate",
+        "hash": "6bfd41dedd21400e93b380f2a7f447584c3ea3eae4d730a07dc50d19f857a60c"
+      },
+      {
+        "step": "claim for the importer",
+        "hash": "58484bd03a8fd0a878e3a2f0d6914a58a4facff0bf293dc4c8ce17789abef81b"
+      },
+      {
+        "step": "claim for maker A",
+        "hash": "2f8bf73fbd98ea83704ed4d4a408e76982ffdffc595292a7718597bd33c06784"
+      },
+      {
+        "step": "claim for maker B",
+        "hash": "06050aaf79de0c5f0f3fbaf0f75b73fdf6810efe346748b83dfdf29838d5b0c1"
+      },
+      {
+        "step": "the owner takes the dollars out",
+        "hash": "d7628ecf40093ec09790bb99cd8ce57a20e8ba850e30a6cf2a1cfce49198664c"
+      }
+    ]
   }
 }
