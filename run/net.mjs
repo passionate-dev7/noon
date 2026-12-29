@@ -121,7 +121,7 @@ export async function sellBack(key) {
   const amount = `${held / U}.${String(held % U).padStart(7, "0")}`;
   const source = await horizon.loadAccount(key.publicKey());
   const tx = new TransactionBuilder(source, { fee: "10000", networkPassphrase: passphrase })
-    .addOperation(Operation.pathPaymentStrictSend({ sendAsset: USDC, sendAmount: amount, destination: key.publicKey(), destAsset: Asset.native(), destMin: "1" }))
+    .addOperation(Operation.pathPaymentStrictSend({ sendAsset: USDC, sendAmount: amount, destination: key.publicKey(), destAsset: Asset.native(), destMin: "0.0000001" }))
     .setTimeout(60)
     .build();
   tx.sign(key);
