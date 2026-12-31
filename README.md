@@ -35,7 +35,7 @@ Size is what hurts. The same reading on 2026-12-28:
 | 50,000 | 0.17% | 66232212 |
 | 100,000 | 8.55% to 9.23%, two readings | 66232793, 66232215 |
 
-Six saved readings at 100,000 over two days lost between 5.97% and 9.23%. Up to about 50,000 the order book does the job. Noon is for the size above that.
+Six saved readings at 100,000 over the first two days lost between 5.97% and 9.23%. On 2026-12-31 at 10:17 UTC the same sale lost **21.23%** against the best split of all venues ([ledger 66284143](deployments/depth/depth-100000-66284143.json)). Up to about 50,000 the order book does the job. Noon is for the size above that.
 
 ## How to run
 
@@ -50,6 +50,7 @@ This builds the contracts, deploys your own auction on testnet and plays one ful
 - **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
 - **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
 - **Today's mainnet loss for any size:** `cd web && npm ci && cd .. && node run/depth.mjs 100000`
+- **Keep the daily window narrow:** `cd web && npm ci && cd .. && node run/daily.mjs keep`, any time before 10:30 UTC. One account of ours sells and buys 1,000 euros at the reference, so the price window and every bond stay at 1%. It takes a minute.
 - **Tests:** `cargo test`, and `run/mutate.sh` to see them fail when a guard is removed
 - **Web app:** `cd web && npm ci && npm run dev`
 
@@ -122,7 +123,7 @@ If the agent's key is stolen, the thief can sell up to the cap at the lowest pri
 
 - **Who sees your order.** An open order is public at once. A sealed order is public from the reveal on. Everyone sees the imbalance before the price is set, because makers need it to quote. Your limit protects you from a bad price, not from being seen.
 - **What the bond shows.** Its size is a ceiling on the size of your order, and your account's balances are public. You can lock a larger bond than you need.
-- **Come back for the reveal.** A sealed order that is not opened in the reveal window loses its bond. The daily auction gives 30 minutes. The browser that sealed the order holds the only copy of it. Before you seal, check that the limit is inside the window and that the account will hold the funds.
+- **Come back for the reveal.** A sealed order that is not opened in the reveal window loses its bond. The daily auction gives 30 minutes. The browser that sealed the order keeps it. **Save a backup** on the Trade page, and any browser with the same account can restore the file and open the order. The restored order is checked against the hash on chain. Before you seal, check that the limit is inside the window and that the account will hold the funds.
 - **Trading with oneself.** Volumes within 1% of the largest count as equal, so a small trade with oneself cannot pick the price. Above 1% it can, for the cost of network fees: in our audit a self-trade of 2% of the volume moved the result by 164 USDC per 100,000, and repeated ones shift the next starting point. A second maker with enough size defeats it. We chose this limit because accounts are free to make, so a minimum number of traders would stop nobody, and a fee would charge every honest order.
 - **A match away from the reference is not final until the round clears.** A seller matched 20 bp under it can buy from themself at the reference after the cutoff, and the matched buyer then gets nothing. This holds for a revealed order too. A bid at the reference or better is safe from it.
 - **You never trade beyond your own limit**, so set the worst price you accept.
