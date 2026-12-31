@@ -46,7 +46,7 @@ export const Row = ({ label, children, strong }: { label: ReactNode; children: R
 
 const TONES = { good: 'bg-good', warn: 'bg-warn', bad: 'bg-bad', idle: 'bg-muted-foreground/50' };
 export const Status = ({ tone, children }: { tone: keyof typeof TONES; children: ReactNode }) => (
-  <span className="inline-flex items-center gap-2 text-sm whitespace-nowrap text-muted-foreground">
+  <span className="inline-flex items-center gap-2 text-sm text-muted-foreground md:whitespace-nowrap">
     <span aria-hidden="true" className={cn('size-2 rounded-full', TONES[tone])} />
     {children}
   </span>
