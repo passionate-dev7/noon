@@ -50,7 +50,7 @@ This builds the contracts, deploys your own auction on testnet and plays one ful
 - **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
 - **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
 - **Today's mainnet loss for any size:** `cd web && npm ci && cd .. && node run/depth.mjs 100000`
-- **Keep the daily round alive:** [a scheduled workflow](.github/workflows/daily.yml) runs `node run/daily.mjs keep` twice a day. It clears the round before, then a new faucet account of ours sells and buys 1,000 test euros at the reference, so the price window and every bond stay at 1%. No key is stored. By hand it takes a minute, any time before 10:30 UTC.
+- **Keep the daily round alive:** [a workflow](.github/workflows/daily.yml) runs `node run/daily.mjs keep` on GitHub. It clears the round before, then a new faucet account of ours sells and buys 1,000 test euros at the reference, so the price window and every bond stay at 1%. No key is stored. By hand it takes a minute, any time before 10:30 UTC.
 - **Tests:** `cargo test`, and `run/mutate.sh` to see them fail when a guard is removed
 - **Web app:** `cd web && npm ci && npm run dev`
 
