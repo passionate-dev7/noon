@@ -7,6 +7,7 @@
 // works out the price and every fill again with its own code, and compares the
 // result with what the claim transactions actually moved. A sealed order must hash
 // to its seal, and the bond of one that never opened must still be in the contract.
+// The auctions are public, so later orders of anyone may sit there beside it.
 // mandate.json is a sale made by an agent from an account it cannot empty.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -197,9 +198,8 @@ async function round(name, run, config) {
     const lost = seals.filter((s) => !s.opened).reduce((t, s) => t + s.bond, 0n);
     const held = await ledgerEntry(balanceKey(record.quote.sac, run.auction));
     const amount = BigInt(held?.map.find((e) => e.key.symbol === "amount").val.i128 ?? 0);
-    // rounding leaves a few of the smallest units per order
-    const dust = amount - lost;
-    check(dust >= 0n && dust <= 3n * BigInt(orders.length), `the auction holds the bonds never revealed`, `${lost} USDC units, plus ${dust} from rounding`);
+    // anyone may have open orders in the auction by now, so it can hold more than this, never less
+    check(amount >= lost, "the auction still holds the bonds never revealed", `${lost} USDC units of ${amount} held`);
   }
   const outcome = clear(orders, BigInt(reference));
   check(cleared === 1, "the round was cleared once");
