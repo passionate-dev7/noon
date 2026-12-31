@@ -11,7 +11,7 @@ import { TokenPill } from '../components/Token.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
 import { CLEAR } from '../lib/auction.ts';
 import { UNIT, readDepthShared } from '../lib/depth.ts';
-import { PHASES, clock, local, phaseAt } from '../lib/day.ts';
+import { PHASES, clock, local, phaseAt, roundDay } from '../lib/day.ts';
 import { money, percent, price } from '../lib/format.ts';
 import { useLive } from '../lib/live.ts';
 import { STAGES, at, replay } from '../lib/replay.ts';
@@ -192,7 +192,12 @@ export function Home() {
               <Link to="/how-it-works">How it works</Link>
             </Button>
           </div>
-          <p className="mt-8 max-w-[44ch] text-[15px] leading-6 text-muted-foreground">The card reads Stellar mainnet. Nothing in it is signed or sent.</p>
+          <p className="mt-8 max-w-[44ch] text-[15px] leading-6 text-muted-foreground">
+            The card shows what a sale loses on Stellar mainnet today. Noon puts big sales into one auction, where makers bid for them.{' '}
+            <Link to="/replay" className="text-foreground underline decoration-border underline-offset-4">
+              Watch 100,000 test euros clear.
+            </Link>
+          </p>
         </div>
         <div className="grid gap-4">
           <Order />
@@ -271,7 +276,7 @@ export function Home() {
             </h2>
             {live && live.market.last_trade_round != null && (
               <p className="mt-4 text-[17px] leading-7 text-muted-foreground">
-                Last price: <strong className="font-semibold text-foreground tabular-nums">{price(live.market.last_price)}</strong> in round {String(live.market.last_trade_round)}.
+                Last price: <strong className="font-semibold text-foreground tabular-nums">{price(live.market.last_price)}</strong>, set on {roundDay(live.config, live.market.last_trade_round)}.
               </p>
             )}
             <div className="mt-7 flex flex-wrap gap-3">

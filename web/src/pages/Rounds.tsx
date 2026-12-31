@@ -4,6 +4,7 @@ import { LastRound } from '../components/LastRound.tsx';
 import { Notice, PageHead, Row, Status, Ticket } from '../components/site.tsx';
 import { ContractLink } from '../components/TxLink.tsx';
 import { DEPLOYMENT, LOAD_ERROR } from '../config.ts';
+import { roundDay } from '../lib/day.ts';
 import { price } from '../lib/format.ts';
 import { useLive } from '../lib/live.ts';
 
@@ -14,7 +15,7 @@ export function Rounds() {
   return (
     <>
       <PageHead title="Rounds, live from testnet">
-        Read from <ContractLink id={DEPLOYMENT.daily}>the daily auction</ContractLink> on Stellar testnet. The euro is TESTEUR, our own test asset. Round 0 is played by our own accounts.
+        Read from <ContractLink id={DEPLOYMENT.daily}>the daily auction</ContractLink> on Stellar testnet. The euro is TESTEUR, our own test asset. We play both sides of it with our own accounts.
       </PageHead>
       <div className="mt-10 grid gap-8">
         <Ticket id="book-h" title="Today’s round" aside={<Status tone={live ? 'good' : 'idle'}>{live ? 'Testnet, live' : 'Reading testnet'}</Status>} flat>
@@ -27,7 +28,7 @@ export function Rounds() {
                 <Clock market={live.market} periodSecs={live.config.period_secs} />
                 <dl className="border-t pt-5">
                   <Row label="Last price from a round of 1,000 euros or more">
-                    <strong className="font-semibold">{live.market.last_trade_round == null ? 'none yet' : `${price(live.market.last_price)} in round ${live.market.last_trade_round}`}</strong>
+                    <strong className="font-semibold">{live.market.last_trade_round == null ? 'none yet' : `${price(live.market.last_price)}, set on ${roundDay(live.config, live.market.last_trade_round)}`}</strong>
                   </Row>
                 </dl>
               </div>

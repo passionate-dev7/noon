@@ -19,3 +19,9 @@ export function local(hour: number, today = new Date()) {
   const at = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 0, Math.round(hour * 60)));
   return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
 }
+
+type Lengths = { genesis: bigint; period_secs: bigint; order_secs: bigint; reveal_secs: bigint; imbalance_secs: bigint };
+
+/** A round as a visitor knows it: the UTC day its price is set. */
+export const roundDay = (c: Lengths, round: bigint) =>
+  new Date(Number(c.genesis + round * c.period_secs + c.order_secs + c.reveal_secs + c.imbalance_secs) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
