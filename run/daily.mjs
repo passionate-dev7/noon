@@ -181,6 +181,19 @@ async function keepAlive() {
   // the reader pays nothing; it only has to exist
   const reader = saved.secret ? Keypair.fromSecret(saved.secret) : await account();
   const { round, reference, phase, order_ends_at } = await view(reader, auction, "market");
+  const keep = () => writeFileSync(path, JSON.stringify(saved), { mode: 0o600 });
+  // claim what an earlier run left in rounds that are over: a claim also clears the round, so the site shows its price
+  if (saved.secret) {
+    const who = address(reader.publicKey());
+    while (saved.open.length) {
+      const of = (BigInt(saved.open[0]) - 1n) / 2n;
+      if (of === BigInt(round) && Number(phase) !== 2) break;
+      const { hash } = await send(reader, call(auction, "claim", who, u(BigInt(saved.open[0]), "u64")));
+      console.log(`round ${of}: claimed  ${hash}`);
+      saved.open.shift();
+      keep();
+    }
+  }
   const seen = await view(reader, auction, "imbalance", u(round, "u64"));
   if (seen.matched >= size) return console.log(`round ${round} already matches ${seen.matched / U} euros, nothing to do`);
   if (Number(phase) !== 0 || Number(order_ends_at) - now() < 60) throw new Error("orders are closed, run it again after 13:05 UTC");
@@ -188,14 +201,8 @@ async function keepAlive() {
   // 1,000 euros to sell and the dollars to buy them: bought once, returned by the claims, used again
   const key = saved.secret ? reader : await trader("1000", String((reference * 1_001n) / 10_000_000n + 1n));
   saved.secret = key.secret();
-  const keep = () => writeFileSync(path, JSON.stringify(saved), { mode: 0o600 });
   keep();
   const who = address(key.publicKey());
-  while (saved.open.length) {
-    await send(key, call(auction, "claim", who, u(BigInt(saved.open[0]), "u64")));
-    saved.open.shift();
-    keep();
-  }
   for (const [side, name, id] of [[1, "sells", BigInt(round) * 2n + 1n], [BUY, "buys", BigInt(round) * 2n + 2n]]) {
     const { hash } = await send(key, call(auction, "order", who, u(side, "u32"), i128(size), i128(reference), u(id, "u64")));
     saved.open.push(String(id));
