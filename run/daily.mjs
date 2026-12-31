@@ -2,6 +2,9 @@
 // The daily auction on testnet. Its price is set at 12:00 UTC.
 //
 //   node run/daily.mjs deploy   deploy a new one from the recorded wasm, record it in deployments/testnet.json
+//   node run/daily.mjs keep     one account sells and buys 1,000 euros at the reference, any time before
+//                               10:30 UTC. Takes a minute. Run it at least every third day: after three
+//                               rounds without such a trade the price window and every bond double.
 //   node run/daily.mjs round    play its running round: an agent seals 1,000 euros now, opens the order
 //                               after the cutoff, two makers compete, everyone claims after noon
 //
@@ -9,8 +12,9 @@
 // to go on after a stop. Needs `npm install` in web/. Every account is made by this script.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { U, address, call, delegated, i128, match, record, sdk, sellBack, send, sleep, termsValue, trader, u, view } from "./net.mjs";
+import { U, account, address, call, delegated, i128, match, record, sdk, sellBack, send, sleep, termsValue, trader, u, view } from "./net.mjs";
 import { sealHash } from "./seal.mjs";
+import { stateName } from "./daily-state.mjs";
 
 const { Address, Keypair, Operation } = sdk;
 const root = new URL("../", import.meta.url);
@@ -82,8 +86,10 @@ async function deploy() {
 async function round() {
   const auction = record.daily.id;
   const dir = new URL(`.stellar/daily-${auction}/`, root);
-  const path = new URL("state.json", dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const first = new URL("state.json", dir);
+  const running = (await view(await account(), auction, "market")).round;
+  const path = new URL(stateName(existsSync(first) ? JSON.parse(readFileSync(first)) : null, running), dir);
   const state = existsSync(path) ? JSON.parse(readFileSync(path)) : { keys: {}, done: {}, steps: [] };
   const keep = () => writeFileSync(path, JSON.stringify(state), { mode: 0o600 });
   /** Run a step one time, also across restarts. */
@@ -151,7 +157,8 @@ async function round() {
   await once("maker B buys up to 400 euros", () => buy(makerB, 400n, -2));
   await until(state.ends + REVEAL + IMBALANCE + 5, "the price is set");
   const result = await once(`clear round ${state.round}, anyone may call`, () => send(makerA, call(auction, "clear", u(BigInt(state.round), "u64"))));
-  match(result.matched, size, "matched");
+  // others may trade in the same round, so more than our own size can match
+  if (BigInt(result.matched) < size) throw new Error(`matched: got ${result.matched}, want at least ${size}`);
   for (const [name, who] of [["the mandate", mandate], ["the importer", importer.publicKey()], ["maker A", makerA.publicKey()], ["maker B", makerB.publicKey()]])
     await once(`claim for ${name}`, () => send(makerA, call(auction, "claim", address(who), u(1n, "u64"))));
   await once("the owner takes the dollars out", async () =>
@@ -164,9 +171,45 @@ async function round() {
   for (const key of [owner, agent, importer, makerA, makerB]) await once(`test dollars back for XLM, ${key.publicKey().slice(0, 6)}`, async () => ({ hash: (await sellBack(key)) ?? null }));
 }
 
-const mode = { deploy, round }[process.argv[2]];
+/** The least that keeps the window narrow: 1,000 euros matched, by one account with itself. */
+async function keepAlive() {
+  const auction = record.daily.id;
+  const path = new URL(`.stellar/keep-${auction}.json`, root);
+  mkdirSync(new URL(".stellar/", root), { recursive: true, mode: 0o700 });
+  const saved = existsSync(path) ? JSON.parse(readFileSync(path)) : { open: [] };
+  const size = 1_000n * U;
+  // the reader pays nothing; it only has to exist
+  const reader = saved.secret ? Keypair.fromSecret(saved.secret) : await account();
+  const { round, reference, phase, order_ends_at } = await view(reader, auction, "market");
+  const seen = await view(reader, auction, "imbalance", u(round, "u64"));
+  if (seen.matched >= size) return console.log(`round ${round} already matches ${seen.matched / U} euros, nothing to do`);
+  if (Number(phase) !== 0 || Number(order_ends_at) - now() < 60) throw new Error("orders are closed, run it again after 13:05 UTC");
+
+  // 1,000 euros to sell and the dollars to buy them: bought once, returned by the claims, used again
+  const key = saved.secret ? reader : await trader("1000", String((reference * 1_001n) / 10_000_000n + 1n));
+  saved.secret = key.secret();
+  const keep = () => writeFileSync(path, JSON.stringify(saved), { mode: 0o600 });
+  keep();
+  const who = address(key.publicKey());
+  while (saved.open.length) {
+    await send(key, call(auction, "claim", who, u(BigInt(saved.open[0]), "u64")));
+    saved.open.shift();
+    keep();
+  }
+  for (const [side, name, id] of [[1, "sells", BigInt(round) * 2n + 1n], [BUY, "buys", BigInt(round) * 2n + 2n]]) {
+    const { hash } = await send(key, call(auction, "order", who, u(side, "u32"), i128(size), i128(reference), u(id, "u64")));
+    saved.open.push(String(id));
+    keep();
+    console.log(`round ${round}: ${key.publicKey().slice(0, 6)} ${name} 1,000 euros at the reference  ${hash}`);
+  }
+  const after = await view(reader, auction, "imbalance", u(round, "u64"));
+  if (after.matched < size) throw new Error(`only ${after.matched} matched, the window will widen`);
+  console.log(`round ${round}: ${after.matched / U} euros matched, the price is set at 12:00 UTC`);
+}
+
+const mode = { deploy, round, keep: keepAlive }[process.argv[2]];
 if (!mode) {
-  console.error("usage: node run/daily.mjs deploy | round");
+  console.error("usage: node run/daily.mjs deploy | keep | round");
   process.exit(2);
 }
 await mode();
