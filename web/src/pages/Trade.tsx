@@ -9,7 +9,7 @@ import { balance, buyWithXlm, friendbot, keypairSigner, trust, type Sent, type S
 import { UNIT, fromDecimal } from '../lib/depth.ts';
 import { UserError, explain, notSent } from '../lib/errors.ts';
 import { money, price } from '../lib/format.ts';
-import { drop, keep, stored, type Stored } from '../lib/hidden.ts';
+import { drop, encode, keep, restorable, stored, type Stored } from '../lib/hidden.ts';
 import { useLive } from '../lib/live.ts';
 import { bondFor, sealHash, type Hidden } from '../lib/seal.ts';
 import { connectWallet, disconnectWallet } from '../lib/wallet.ts';
@@ -209,6 +209,18 @@ export function Trade() {
       drop(s);
       return sent;
     });
+  // the file holds the order, never a key: only the account that sealed it can open it
+  const backup = ({ bond: _bond, ...order }: Closed) => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([encode([order])], { type: 'application/json' }));
+    link.download = `noon-sealed-order-round-${order.round}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  const restore = (file: File) =>
+    act('Restore', async () => {
+      for (const s of await restorable(await file.text(), id!, signer!.address, (s) => a.getSealed(id!, s.owner, s.id))) keep(s);
+    });
   // a throwaway account has no wallet to ask, so it opens its orders by itself, once each
   const auto = !!signer && !!sessionStorage.getItem(KEY);
   useEffect(() => {
@@ -347,7 +359,7 @@ export function Trade() {
                   {sealing && (
                     <div className="grid gap-3 text-[15px] leading-6 text-muted-foreground">
                       <p>A sealed order hides its side, size and limit until the reveal window. You lock a bond now and get it back when the order opens.</p>
-                      <Notice tone="warn">This browser holds the only copy of a sealed order. Come back in the reveal window, or the bond is lost.</Notice>
+                      <Notice tone="warn">This browser holds the only copy of a sealed order until you save a backup of it. Open it in the reveal window, or the bond is lost.</Notice>
                       <p>
                         An agent can open it for you without holding your money.{' '}
                         <Link to="/agent" className="text-foreground underline decoration-border underline-offset-4">
@@ -504,11 +516,18 @@ export function Trade() {
                             )}
                           </Td>
                           <Td className="max-md:col-span-2 md:text-right">
-                            {state === 'open' && (
-                              <Button className="h-11 max-md:w-full" variant={auto ? 'outline' : 'default'} disabled={!!busy} onClick={() => reveal(s)}>
-                                Reveal
-                              </Button>
-                            )}
+                            <span className="flex flex-wrap gap-2 md:justify-end">
+                              {state !== 'lost' && (
+                                <Button variant="outline" className="h-11 max-md:w-full" onClick={() => backup(s)}>
+                                  Save a backup
+                                </Button>
+                              )}
+                              {state === 'open' && (
+                                <Button className="h-11 max-md:w-full" variant={auto ? 'outline' : 'default'} disabled={!!busy} onClick={() => reveal(s)}>
+                                  Reveal
+                                </Button>
+                              )}
+                            </span>
                           </Td>
                         </Tr>
                       );
@@ -553,6 +572,26 @@ export function Trade() {
                     ))}
                   </TableBody>
                 </Records>
+              )}
+              {sealedOn && (
+                <div className="grid gap-2 border-t p-5 sm:p-6">
+                  <Label htmlFor="trade-restore" className="text-[15px]">
+                    Restore a sealed order from its backup
+                  </Label>
+                  <Input
+                    id="trade-restore"
+                    type="file"
+                    accept="application/json,.json"
+                    className="h-11 max-w-[420px] py-2.5"
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void restore(file);
+                    }}
+                  />
+                  <p className="text-sm text-muted-foreground">Use it on another browser or computer with the same account, before the reveal window ends.</p>
+                </div>
               )}
             </Ticket>
           )}

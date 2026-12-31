@@ -1,4 +1,5 @@
-import type { Hidden } from './seal.ts';
+import { UserError } from './errors.ts';
+import { sealHash, type Hidden } from './seal.ts';
 
 /** A sealed order as this browser keeps it: the only copy of what the chain holds a hash of. */
 export type Stored = Hidden & { contract: string; owner: string; id: bigint };
@@ -29,3 +30,28 @@ export const stored = (contract: string, owner: string) => decode(localStorage.g
 export const keep = (s: Stored) => localStorage.setItem(KEY, encode([...decode(localStorage.getItem(KEY)).filter((o) => !same(o, s)), s]));
 export const drop = (s: Pick<Stored, 'contract' | 'owner' | 'id'>) =>
   localStorage.setItem(KEY, encode(decode(localStorage.getItem(KEY)).filter((o) => !same(o, s))));
+
+/**
+ * The orders of a backup file that this account can still open here. Each one must hash to what the chain
+ * holds, because a reveal with any other figure is refused and the bond is lost.
+ */
+export async function restorable(text: string, contract: string, owner: string, sealed: (s: Stored) => Promise<{ hash: Uint8Array } | null>) {
+  let list: Stored[] = [];
+  try {
+    list = decode(text);
+  } catch {
+    // not JSON, or a field that is no number: the same answer as an empty file
+  }
+  if (!list.length || list.some((s) => s.salt.length !== 32)) throw new UserError('This file is not a Noon backup.');
+  const mine = list.filter((s) => s.contract === contract && s.owner === owner);
+  if (!mine.length) throw new UserError('This backup is for another account or auction.');
+  const open: Stored[] = [];
+  for (const s of mine) {
+    const on = await sealed(s);
+    if (!on) continue;
+    if (hex(on.hash) !== hex(sealHash(contract, owner, s))) throw new UserError('This backup does not match the sealed order on chain.');
+    open.push(s);
+  }
+  if (!open.length) throw new UserError('Nothing to restore: that order is already opened, or was never sealed.');
+  return open;
+}
