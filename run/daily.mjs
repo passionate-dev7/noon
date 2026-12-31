@@ -194,6 +194,15 @@ async function keepAlive() {
       keep();
     }
   }
+  // a new account has nothing to claim, so it clears the round before this one
+  if (round > 0n) {
+    const last = u(BigInt(round) - 1n, "u64");
+    const price = await view(reader, auction, "result", last).catch(() => null);
+    if (!price && (await view(reader, auction, "imbalance", last)).matched > 0n) {
+      const { hash } = await send(reader, call(auction, "clear", last));
+      console.log(`round ${BigInt(round) - 1n}: cleared  ${hash}`);
+    }
+  }
   const seen = await view(reader, auction, "imbalance", u(round, "u64"));
   if (seen.matched >= size) return console.log(`round ${round} already matches ${seen.matched / U} euros, nothing to do`);
   if (Number(phase) !== 0 || Number(order_ends_at) - now() < 60) throw new Error("orders are closed, run it again after 13:05 UTC");

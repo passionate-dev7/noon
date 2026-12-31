@@ -27,15 +27,15 @@ Both are measured from 1.0652306 USDC per euro, the mainnet rate for 100 EURC at
 
 **Every account in the Noon round is ours, the seller and all three makers, and we chose the bids.** It shows how the price forms at this size, not that makers will come.
 
-Size is what hurts. The same reading on 2026-12-28:
+Size is what hurts, and the depth changes within days. The same reading on two dates:
 
-| EURC sold at once | Lost against the rate for 100 EURC | Mainnet ledger |
+| EURC sold at once | Lost on 2026-12-28 | Lost on 2026-12-31 |
 |---|---|---|
-| 10,000 | 0.03% | 66232209 |
-| 50,000 | 0.17% | 66232212 |
-| 100,000 | 8.55% to 9.23%, two readings | 66232793, 66232215 |
+| 10,000 | 0.03% (ledger 66232209) | 0.09% ([ledger 66285986](deployments/depth/depth-10000-66285986.json)) |
+| 50,000 | 0.17% (ledger 66232212) | 6.86% ([ledger 66285990](deployments/depth/depth-50000-66285990.json)) |
+| 100,000 | 8.55% to 9.23% (ledgers 66232793, 66232215) | 21.23% ([ledger 66284143](deployments/depth/depth-100000-66284143.json)) |
 
-Six saved readings at 100,000 over the first two days lost between 5.97% and 9.23%. On 2026-12-31 at 10:17 UTC the same sale lost **21.23%** against the best split of all venues ([ledger 66284143](deployments/depth/depth-100000-66284143.json)). Up to about 50,000 the order book does the job. Noon is for the size above that.
+Each figure is the best split over all venues against the rate for 100 EURC. The lowest saved reading at 100,000 is 5.97%. At 10,000 the order book does the job. Noon is for the size above that.
 
 ## How to run
 
@@ -50,7 +50,7 @@ This builds the contracts, deploys your own auction on testnet and plays one ful
 - **Check every recorded round against the chain, without keys:** `stellar contract build && node run/verify.mjs`
 - **The 100,000 sale at today's mainnet rate:** `cd web && npm ci && cd .. && run/demo.sh size`. It rewrites `size_run` in your copy of the record.
 - **Today's mainnet loss for any size:** `cd web && npm ci && cd .. && node run/depth.mjs 100000`
-- **Keep the daily window narrow:** `cd web && npm ci && cd .. && node run/daily.mjs keep`, any time before 10:30 UTC. One account of ours sells and buys 1,000 euros at the reference, so the price window and every bond stay at 1%. It takes a minute.
+- **Keep the daily round alive:** [a scheduled workflow](.github/workflows/daily.yml) runs `node run/daily.mjs keep` twice a day. It clears the round before, then a new faucet account of ours sells and buys 1,000 test euros at the reference, so the price window and every bond stay at 1%. No key is stored. By hand it takes a minute, any time before 10:30 UTC.
 - **Tests:** `cargo test`, and `run/mutate.sh` to see them fail when a guard is removed
 - **Web app:** `cd web && npm ci && npm run dev`
 
