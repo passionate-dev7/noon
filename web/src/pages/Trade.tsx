@@ -9,6 +9,7 @@ import { balance, buyWithXlm, friendbot, keypairSigner, trust, type Sent, type S
 import { UNIT, fromDecimal } from '../lib/depth.ts';
 import { UserError, explain, notSent } from '../lib/errors.ts';
 import { money, price } from '../lib/format.ts';
+import { clearing, unfunded } from '../lib/order.ts';
 import { drop, encode, keep, restorable, stored, type Stored } from '../lib/hidden.ts';
 import { useLive } from '../lib/live.ts';
 import { bondFor, sealHash, type Hidden } from '../lib/seal.ts';
@@ -165,7 +166,7 @@ export function Trade() {
           ? 'Reading your balance.'
           : (held.quote ?? 0n) < bond
             ? `The bond is ${money(bond)} USDC and this account holds less. Get test funds first.`
-            : (held.base ?? 0n) < sells || (held.quote ?? 0n) + bonds < buys
+            : unfunded(held, sells, buys, bonds)
               ? `This account would not hold enough ${side === a.SELL ? 'euros' : 'USDC'} to fund the order when it opens, so the bond would be lost.`
               : '';
   // a maker may take up to the whole other side, filled or not
@@ -189,6 +190,9 @@ export function Trade() {
                   : `Makers only: the order can be at most ${money(makerLeft)} euros.`
                 : '';
 
+  // an empty field, as after a send, is not an order: the button stays off and nothing is said
+  const untyped = amount === '' && blocked === 'The smallest order is 1 euro.';
+
   // the secret stays in this browser until the chain holds the hash; a refused send leaves nothing to lose
   const seal = () =>
     act('Seal order', async () => {
@@ -197,7 +201,7 @@ export function Trade() {
       const own = { contract: id!, owner: signer!.address, id: a.newId() };
       keep({ ...own, ...h });
       try {
-        return await a.seal(signer!, id!, m.round, sealHash(id!, own.owner, h), bond, own.id);
+        return await clearing(() => a.seal(signer!, id!, m.round, sealHash(id!, own.owner, h), bond, own.id), setAmount);
       } catch (err) {
         if (notSent(err)) drop(own);
         throw err;
@@ -316,7 +320,7 @@ export function Trade() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (sealing) void seal();
-                    else void act('Order', () => a.placeOrder(signer!, id!, side, units, limitUnits));
+                    else void act('Order', () => clearing(() => a.placeOrder(signer!, id!, side, units, limitUnits), setAmount));
                   }}
                 >
                   <fieldset>
@@ -371,7 +375,7 @@ export function Trade() {
 
                   <div className="grid gap-2 border-t pt-5">
                     {blocked ? (
-                      <Notice tone={live ? 'warn' : 'info'}>{blocked}</Notice>
+                      !untyped && <Notice tone={live ? 'warn' : 'info'}>{blocked}</Notice>
                     ) : (
                       <dl className="grid gap-1.5">
                         {sealing ? <Row label="Bond, locked now">{money(bond)} USDC</Row> : <Row label={side === a.SELL ? 'Locks until you claim' : 'Locks up to'}>{cost}</Row>}
