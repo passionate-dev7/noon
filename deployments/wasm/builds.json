@@ -1,0 +1,9 @@
+{
+  "deployed_build": "darwin-arm64",
+  "ci": "https://github.com/passionate-dev7/noon/actions/workflows/wasm.yml",
+  "other_hosts": {
+    "linux-arm64": {
+      "auction": "b728cfab0d586eafde2c8d36706ac9b496613386060e35602e984ade48490091"
+    }
+  }
+}

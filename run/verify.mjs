@@ -269,12 +269,7 @@ function reading(run, config) {
 
 async function instances(current) {
   console.log("contracts");
-  const wasm = new URL("target/wasm32v1-none/release/auction.wasm", root);
   if (!current) console.log("      built from the source at commit e229202");
-  else if (existsSync(wasm)) {
-    const local = createHash("sha256").update(readFileSync(wasm)).digest("hex");
-    check(local === record.wasm_hash, "your local build matches the recorded wasm hash", local);
-  } else console.log("skip  no local build (stellar contract build), hashes compared with the record only");
   const list = [
     ["daily", record.daily.id, record.daily],
     ["short", record.short.id, record.short],
@@ -346,11 +341,6 @@ async function agentSale() {
   const val = await ledgerEntry(instanceKey(run.mandate));
   const deployed = val?.contract_instance.executable.wasm;
   check(deployed === run.wasm_hash, `mandate ${run.mandate} runs the recorded wasm`, deployed);
-  const wasm = new URL("target/wasm32v1-none/release/mandate.wasm", root);
-  if (existsSync(wasm)) {
-    const local = createHash("sha256").update(readFileSync(wasm)).digest("hex");
-    check(local === run.wasm_hash, "your local build matches it", local);
-  }
   const fields = (map) => Object.fromEntries(map.map((e) => [e.key.symbol, e.val.map ? fields(e.val.map) : Object.values(e.val)[0]]));
   const kept = fields(val?.contract_instance.storage.find((e) => e.key.vec?.[0].symbol === "Mandate")?.val.map ?? []);
   check(
@@ -396,7 +386,52 @@ async function agentSale() {
   check(["failed", "seal", "reveal", "claim", "withdraw"].every((k) => seen[k]), "every part of the sale is recorded");
 }
 
+/** The deployed bytes are committed in deployments/wasm/. builds.json names the host whose build they
+ *  are, and the hash of this source's build on hosts where the compiler's output differs.
+ *  With requireBuild a missing local build fails instead of being skipped. */
+async function code(requireBuild) {
+  console.log("\ncontract code");
+  const builds = read("wasm/builds.json");
+  const host = `${process.platform}-${process.arch}`;
+  const sha = (url) => createHash("sha256").update(readFileSync(url)).digest("hex");
+  const now = read("testnet.json");
+  const v1 = read("testnet-v1.json");
+  const agent = read("mandate.json");
+  // auction-v1 is built from the source at commit e229202, so only the committed file is compared
+  for (const [name, id, hash, built] of [
+    ["auction", now.short.id, now.wasm_hash, true],
+    ["mandate", agent.mandate, agent.wasm_hash, true],
+    ["auction-v1", v1.short.id, v1.wasm_hash, false],
+  ]) {
+    const val = await ledgerEntry(instanceKey(id));
+    const deployed = val?.contract_instance.executable.wasm;
+    const kept = sha(new URL(`deployments/wasm/${name}.wasm`, root));
+    check(deployed === kept && kept === hash, `${name} on chain is deployments/wasm/${name}.wasm`, deployed);
+    if (!built) continue;
+    const wasm = new URL(`target/wasm32v1-none/release/${name}.wasm`, root);
+    if (!existsSync(wasm)) {
+      if (requireBuild) check(false, `${name} has a local build (stellar contract build)`);
+      else console.log(`skip  ${name}: no local build (stellar contract build)`);
+      continue;
+    }
+    const local = sha(wasm);
+    const here = builds.other_hosts[host]?.[name];
+    if (here && local !== deployed) {
+      check(local === here, `${name} your build is the ${host} build of this source`, local);
+      console.log(`note  ${name} is deployed from a ${builds.deployed_build} build, which ${host} does not reproduce byte for byte. CI on ${builds.deployed_build} compares it with the chain: ${builds.ci}`);
+    } else {
+      check(local === deployed, `${name} your build is the deployed code`, local);
+    }
+  }
+}
+
 async function main() {
+  const codeOnly = process.argv.includes("--code");
+  await code(codeOnly);
+  if (codeOnly) {
+    console.log(failed ? `\n${failed} check(s) failed` : "\nthe contract code matches");
+    process.exit(failed ? 1 : 0);
+  }
   await deployment("testnet.json", "measure.json");
   record = read("testnet.json");
   await agentSale();
