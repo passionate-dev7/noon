@@ -4,6 +4,8 @@
 
 Live on testnet: **https://noon-auction.vercel.app/**
 
+**Watch the demo:** https://www.youtube.com/watch?v=aRhGskN_C5k
+
 ![The Noon home page: selling 100,000 euros on Stellar mainnet loses 8.55%, with the testnet daily auction below](docs/home-1440.png)
 
 Noon is a daily auction. It opens with euros and dollars, and the same contract takes any two Stellar tokens. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
