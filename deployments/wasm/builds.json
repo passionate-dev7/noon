@@ -4,6 +4,9 @@
   "other_hosts": {
     "linux-arm64": {
       "auction": "b728cfab0d586eafde2c8d36706ac9b496613386060e35602e984ade48490091"
+    },
+    "darwin-x64": {
+      "auction": "b728cfab0d586eafde2c8d36706ac9b496613386060e35602e984ade48490091"
     }
   }
 }
