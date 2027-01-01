@@ -1,12 +1,12 @@
 # Noon
 
-**One euro price a day on Stellar, set at noon UTC. A large order can stay hidden until ordering closes.**
+**The bigger your trade, the worse your price. Noon flips that: one sealed auction a day, one price for everyone, set at noon UTC.**
 
 Live on testnet: **https://noon-auction.vercel.app/**
 
 ![The Noon home page: selling 100,000 euros on Stellar mainnet loses 8.55%, with the testnet daily auction below](docs/home-1440.png)
 
-Noon is a daily auction between euros and dollars. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
+Noon is a daily auction. It opens with euros and dollars, and the same contract takes any two Stellar tokens. Traders send their orders until 10:30 UTC, open or sealed. Sealed orders open until 11:00. Market makers then see the leftover size and compete to fill it until noon. Everyone who trades gets the same price.
 
 ## What no bid can change
 
